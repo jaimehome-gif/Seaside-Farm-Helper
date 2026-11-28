@@ -12,6 +12,8 @@ import android.graphics.Color;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private TextView permissionStatus;
+    private Button settingsButton;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
@@ -19,15 +21,16 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.0\nTap sequences + offline planner");
+        title.setText("Seaside Farm Helper 2.1");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
-        info.setText("Optional Accessibility permission enables the floating tap controls. Record positions yourself; never record purchase or confirmation buttons. External automation may violate game rules. Disable the service anytime in Settings.");
+        info.setText("Open the game for Harvest, Plant and Collect buttons. Set up each action once per session. Never record purchase buttons. External automation may violate game rules.");
         root.addView(info);
-        Button settings = new Button(this); settings.setText("Open Accessibility settings");
-        settings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); root.addView(settings);
-        Button launch = new Button(this); launch.setText("Open Family Farm Seaside");
+        permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
+        settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
+        settingsButton.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); root.addView(settingsButton);
+        Button launch = new Button(this); launch.setText("OPEN GAME · HARVEST / PLANT / COLLECT");
         launch.setOnClickListener(v -> {
             Intent game = getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
@@ -47,6 +50,19 @@ public class MainActivity extends Activity {
         root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setContentView(root);
         web.loadUrl("file:///android_asset/helper.html");
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(permissionStatus==null)return;
+        android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
+        boolean enabled=false;
+        if(manager!=null)for(android.accessibilityservice.AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+            android.content.pm.ServiceInfo service=info.getResolveInfo().serviceInfo;
+            if(service!=null&&getPackageName().equals(service.packageName)&&FarmTapService.class.getName().equals(service.name)){enabled=true;break;}
+        }
+        permissionStatus.setText(enabled?"Tap controls: enabled":"Tap controls: not enabled — planner still works");
+        permissionStatus.setTextColor(enabled?Color.rgb(22,105,55):Color.rgb(135,70,20));
+        settingsButton.setText(enabled?"Manage tap permission":"Enable tap controls");
     }
     @Override protected void onDestroy(){ if(web!=null){web.destroy();web=null;} super.onDestroy(); }
 }
