@@ -24,7 +24,10 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<PointF> autoAnchors=new ArrayList<>();
     private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
     private boolean autoPass=false;
-    private int autoHits,autoSkips,cycleHits,autoRounds=1;
+    private int autoHits,autoSkips,cycleHits,autoRounds=1,autoChanged,autoUnconfirmed,autoPreviewCount;
+    private final java.util.HashSet<Integer> attemptedAuto=new java.util.HashSet<>();
+    private int captureSerial=0;
+    private final Handler captureWatchdog=new Handler(Looper.getMainLooper());
     private long autoDeadline;
     private Button autoRoundsButton;
     private String pendingKey="";
@@ -153,16 +156,20 @@ public class FarmTapService extends AccessibilityService {
     private interface VisualCallback{void accept(Bitmap b);}
     private void capture(VisualCallback callback){
         if(Build.VERSION.SDK_INT<30||!inGame()||capturing){callback.accept(null);return;}
-        capturing=true;
+        capturing=true;final int request=++captureSerial;
+        final Runnable timeout=()->{if(request==captureSerial&&capturing){capturing=false;captureSerial++;callback.accept(null);}};
+        captureWatchdog.postDelayed(timeout,5000);
         try{takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             @Override public void onSuccess(ScreenshotResult result){
-                capturing=false;Bitmap copy=null;
+                if(request!=captureSerial){result.getHardwareBuffer().close();return;}
+                captureWatchdog.removeCallbacks(timeout);capturing=false;captureSerial++;
+                Bitmap copy=null;
                 try{if(inGame()){Bitmap h=Bitmap.wrapHardwareBuffer(result.getHardwareBuffer(),result.getColorSpace());if(h!=null){try{copy=h.copy(Bitmap.Config.ARGB_8888,false);}finally{h.recycle();}}}}
                 catch(RuntimeException ignored){}finally{result.getHardwareBuffer().close();}
                 try{callback.accept(copy);}finally{if(copy!=null)copy.recycle();}
             }
-            @Override public void onFailure(int errorCode){capturing=false;callback.accept(null);}
-        });}catch(RuntimeException e){capturing=false;callback.accept(null);}
+            @Override public void onFailure(int errorCode){if(request!=captureSerial)return;captureWatchdog.removeCallbacks(timeout);capturing=false;captureSerial++;callback.accept(null);}
+        });}catch(RuntimeException e){if(request==captureSerial){captureWatchdog.removeCallbacks(timeout);capturing=false;captureSerial++;callback.accept(null);}}
     }
     private boolean safeScanPoint(int x,int y,Point d){
         int radius=dp(26);
@@ -341,11 +348,11 @@ public class FarmTapService extends AccessibilityService {
     private void updateStatus(){
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
-        if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText(pendingKey.equals("auto")?"Review farm. Press AUTO again within 5s.":pendingKey.startsWith("ready")?readyPoints.size()+" matching spots. Press "+pendingName+" again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
+        if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText(pendingKey.equals("auto")?autoPreviewCount+" matching spots. Press AUTO again within 5s.":pendingKey.startsWith("ready")?readyPoints.size()+" matching spots. Press "+pendingName+" again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
         if(profileButton!=null){profileButton.setText(profiles[profile]);profileButton.setEnabled(!running);}
         if(pageButton!=null)pageButton.setText("Actions "+(page+1)+"/"+((actionNames.length+4)/5));
         if(status!=null)status.setText(profiles[profile]+" · "+(running?runName:actionName(selectedAction))+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
-        if(running&&autoPass&&status!=null)status.setText("AUTO "+(completed+1)+"/"+rounds+" • "+autoHits+" taps sent • "+autoSkips+" skipped\nSTOP ends session");
+        if(running&&autoPass&&status!=null)status.setText("AUTO "+(completed+1)+"/"+rounds+" • "+autoHits+" taps • "+autoChanged+" changed • "+autoSkips+" skipped\nSTOP ends session");
         if(!running&&!safetyMessage.isEmpty()&&status!=null)status.setText(safetyMessage);
         if(recordedRotation!=-1&&!geometryMatches()&&status!=null)status.setText("Saved layout preserved. Return to its original screen orientation/size, or Reset layout twice.");
         if(actionPoints.size()==actionNames.length)for(int i=0;i<actionNames.length;i++){if(actionButtons[i]!=null){
@@ -489,11 +496,17 @@ public class FarmTapService extends AccessibilityService {
         if(seq.isEmpty()){halt("Learn Harvest or Collect targets away from the landmarks");return;}
         long now=SystemClock.elapsedRealtime();
         if(!"auto".equals(pendingKey)||pendingName.isEmpty()||now>pendingUntil){
-            stop();pendingKey="auto";pendingName="AUTO";pendingUntil=now+5000;
-            if(status!=null)status.setText("AUTO: "+seq.size()+" trained targets, "+autoRounds+" pass(es). Press AUTO again. Stay with your farm.");
-            return;
+            stop();final int preview=generation,activeProfile=profile;
+            safetyMessage="Checking farm and trained targets…";updateStatus();
+            capture(b->{
+                if(preview!=generation||activeProfile!=profile||!inGame()||!geometryMatches())return;
+                if(dialogWarning()||!autoSceneMatches(b)){halt("Auto precheck failed: review landmarks and panel");return;}
+                int matches=0;for(int i=0;i<seq.size();i++){PointF p=seq.get(i);if(!overlapsPanel(p,dp(26))&&visualMatch(samples.get(i),visualSample(b,p)))matches++;}
+                if(matches==0){halt("No trained targets match the current view");return;}
+                autoPreviewCount=matches;pendingKey="auto";pendingName="AUTO";pendingUntil=SystemClock.elapsedRealtime()+5000;updateStatus();
+            });return;
         }
-        stop();smart=true;autoPass=true;autoHits=autoSkips=cycleHits=0;
+        stop();smart=true;autoPass=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
         runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);
         runName="AUTO";running=true;editing=false;index=0;completed=0;rounds=autoRounds;autoDeadline=SystemClock.elapsedRealtime()+300000;
         int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
@@ -503,7 +516,7 @@ public class FarmTapService extends AccessibilityService {
         if(sent){autoHits++;cycleHits++;}else autoSkips++;
         if(++index>=runPoints.size()){
             completed++;index=0;
-            if(completed>=rounds||cycleHits==0){halt("Auto finished: "+autoHits+" taps sent, "+autoSkips+" skipped");return;}
+            if(completed>=rounds||cycleHits==0){halt("Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
             cycleHits=0;updateStatus();main.postDelayed(()->step(token),15000);return;
         }
         updateStatus();main.postDelayed(()->step(token),Math.max(1200,delay));
@@ -657,6 +670,7 @@ public class FarmTapService extends AccessibilityService {
         if(autoPass&&SystemClock.elapsedRealtime()>=autoDeadline){halt("Auto time limit reached");return;}
         PointF p=runPoints.get(index);
         if(autoPass){
+            if(attemptedAuto.contains(index)){advanceAuto(run,false);return;}
             if(dialogWarning()){halt("Auto stopped: unexpected dialog");return;}
             capture(b->{
                 if(!running||generation!=run)return;
@@ -671,6 +685,21 @@ public class FarmTapService extends AccessibilityService {
         if(smart){capture(b->{if(!running||generation!=run)return;if(!inGame()){halt("Game closed during Smart check");return;}if(b==null){halt("Smart check: screenshot unavailable. Stopped.");return;}if(!geometryMatches()||!visualMatch(runVisuals.get(index),visualSample(b,p))){halt("Smart check: spot "+(index+1)+" differs from learned view. Stopped.");return;}tap(run,p);});return;}
         tap(run,p);
     }
+    private void verifyAutoTap(int run,PointF p){
+        // Verify observable appearance, not server rewards. Never retry an attempted target in this session.
+        main.postDelayed(()->{
+            if(!running||generation!=run||!autoPass)return;
+            if(!inGame()||!geometryMatches()||dialogWarning()||SystemClock.elapsedRealtime()>=autoDeadline){halt("Auto stopped after tap: screen changed or time limit");return;}
+            capture(b->{
+                if(!running||generation!=run||!autoPass)return;
+                if(!inGame()||!geometryMatches()||dialogWarning()||!autoSceneMatches(b)||overlapsPanel(p,dp(26))){halt("Auto stopped: cannot verify post-tap farm view");return;}
+                int[] actual=visualSample(b,p);
+                if(actual==null){halt("Auto stopped: target verification unavailable");return;}
+                if(!visualMatch(runVisuals.get(index),actual))autoChanged++;else autoUnconfirmed++;
+                advanceAuto(run,true);
+            });
+        },1500);
+    }
     private void tap(int run,PointF p){
         if(!running||generation!=run)return;
         if(!inGame()||!geometryMatches()||dialogWarning()){halt("Screen changed — stopped");return;}
@@ -680,7 +709,7 @@ public class FarmTapService extends AccessibilityService {
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(!running||generation!=run)return;
-                if(autoPass){advanceAuto(run,true);return;}
+                if(autoPass){attemptedAuto.add(index);verifyAutoTap(run,p);return;}
                 index++;if(index==runPoints.size()){index=0;completed++;}
                 if(completed>=rounds){halt("Completed "+completed+" round(s) of recorded taps");return;}updateStatus();main.postDelayed(()->step(run),smart?Math.max(1200,delay):delay);
             }
@@ -688,7 +717,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){autoPass=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
