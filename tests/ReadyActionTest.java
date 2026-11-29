@@ -19,6 +19,9 @@ public final class ReadyActionTest {
         check(!screen("Daily quests"));
         check(!screen("Confirm purchase"));
         check(!screen("Claim"));
-        System.out.println("12 ready action assertions passed");
+        check(ReadyAction.label("Harvest ready strawberries",null)!=null);
+        check(ReadyAction.label("Collect ready cheese",null)!=null);
+        check(ReadyAction.label("Plant wheat",null)==null);
+        System.out.println("15 ready action assertions passed");
     }
 }

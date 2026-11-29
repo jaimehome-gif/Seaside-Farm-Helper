@@ -29,11 +29,11 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.18");
+        title.setText("My Farm Helper 3.25");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
-        info.setText("Open the game, then Setup to record routines. Review before running. External automation may violate game rules.");
+        info.setText("Open the game and tap Farm everything. Ready controls may work without training; production requires approved routines. Review suggestions. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
