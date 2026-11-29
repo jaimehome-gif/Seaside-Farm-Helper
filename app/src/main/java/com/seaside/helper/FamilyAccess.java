@@ -1,0 +1,45 @@
+package com.seaside.helper;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.util.Base64;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
+/** Local convenience lock, not a substitute for device parental controls. */
+final class FamilyAccess {
+    private static long advancedUntil,helpUntil;
+    private static int failures;
+    private static long retryAfter;
+    private static SharedPreferences prefs(Context c){return c.getSharedPreferences("family-access-v1",Context.MODE_PRIVATE);}
+    static boolean hasPin(Context c){return prefs(c).contains("hash");}
+    static boolean advanced(){return advancedUntil>SystemClock.elapsedRealtime();}
+    static void lock(){advancedUntil=0;helpUntil=0;}
+    static boolean helpReady(){return helpUntil>SystemClock.elapsedRealtime();}
+    static boolean consumeHelp(){if(!helpReady())return false;helpUntil=0;return true;}
+    static boolean approveHelp(){if(!advanced())return false;advancedUntil=0;helpUntil=SystemClock.elapsedRealtime()+120000;return true;}
+    private static byte[] derive(char[] pin,byte[] salt)throws Exception{
+        PBEKeySpec spec=new PBEKeySpec(pin,salt,60000,256);
+        try{return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();}
+        finally{spec.clearPassword();java.util.Arrays.fill(pin,'\0');}
+    }
+    static boolean create(Context c,String pin)throws Exception{
+        if(hasPin(c)||pin==null||!pin.matches("[0-9]{6}"))return false;
+        byte[] salt=new byte[16];new SecureRandom().nextBytes(salt);
+        byte[] hash=derive(pin.toCharArray(),salt);
+        if(!prefs(c).edit().putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP)).putString("hash",Base64.encodeToString(hash,Base64.NO_WRAP)).commit())return false;
+        advancedUntil=SystemClock.elapsedRealtime()+600000;return true;
+    }
+    static boolean unlock(Context c,String pin)throws Exception{
+        if(SystemClock.elapsedRealtime()<retryAfter||!hasPin(c)||pin==null||!pin.matches("[0-9]{6}"))return false;
+        SharedPreferences p=prefs(c);
+        byte[] salt=Base64.decode(p.getString("salt",""),Base64.NO_WRAP),hash=Base64.decode(p.getString("hash",""),Base64.NO_WRAP);
+        if(!MessageDigest.isEqual(hash,derive(pin.toCharArray(),salt))){
+            if(++failures>=5){retryAfter=SystemClock.elapsedRealtime()+60000;failures=0;}return false;
+        }
+        failures=0;retryAfter=0;helpUntil=0;advancedUntil=SystemClock.elapsedRealtime()+600000;return true;
+    }
+}
