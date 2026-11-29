@@ -199,20 +199,25 @@ public class FarmTapService extends AccessibilityService {
         if(scanMarkers!=null){clearScan();safetyMessage="Scan preview cleared";updateStatus();return;}
         if(running||capturing)return;
         if(!inGame()||!geometryMatches()||dialogWarning()){halt("Open a clear trained farm view first");return;}
-        int[] sample=null;for(PointF p:points){int[] a=learned.get(visualKey(p));if(usefulSample(a)){sample=a.clone();break;}}
-        if(sample==null){halt("Learn a distinct ready item in this routine first");return;}
-        stop();final int token=generation;final int[] template=sample;final Point dim=dimensions();
+        final ArrayList<int[]> templates=new ArrayList<>();for(PointF p:points){int[] a=learned.get(visualKey(p));if(usefulSample(a)){boolean duplicate=false;for(int[] t:templates)if(visualMatch(t,a)){duplicate=true;break;}if(!duplicate)templates.add(a.clone());if(templates.size()>=8)break;}}
+        if(templates.isEmpty()){halt("Learn a distinct ready item in this routine first");return;}
+        stop();final int token=generation;final Point dim=dimensions();
         capture(b->{
             if(token!=generation||!inGame()||!geometryMatches())return;
             if(b==null||b.getWidth()!=dim.x||b.getHeight()!=dim.y){halt("Scan unavailable on this screen");return;}
             ArrayList<PointF> hits=new ArrayList<>();
             int stride=Math.max(dp(9),Math.max(dim.x,dim.y)/150);final int radius=dp(24);
-            for(int y=0;y<dim.y&&hits.size()<40;y+=stride)for(int x=0;x<dim.x&&hits.size()<40;x+=stride){
+            java.util.PriorityQueue<int[]> candidates=new java.util.PriorityQueue<>((a,z)->Integer.compare(z[2],a[2]));
+            for(int y=0;y<dim.y;y+=stride)for(int x=0;x<dim.x;x+=stride){
                 if(!safeScanPoint(x,y,dim))continue;
-                PointF p=new PointF(x,y);if(!visualMatch(template,sampleAt(b,x,y,radius)))continue;
-                boolean near=false;for(PointF q:hits)if(Math.hypot(q.x-x,q.y-y)<dp(32)){near=true;break;}
-                if(!near)hits.add(p);
+                int[] sampled=sampleAt(b,x,y,radius);if(!usefulSample(sampled))continue;
+                int best=Integer.MAX_VALUE;
+                for(int[] template:templates){if(!visualMatch(template,sampled))continue;int score=0;for(int k=0;k<64;k++)score+=Math.abs(Color.red(template[k])-Color.red(sampled[k]))+Math.abs(Color.green(template[k])-Color.green(sampled[k]))+Math.abs(Color.blue(template[k])-Color.blue(sampled[k]));best=Math.min(best,score);}
+                if(best==Integer.MAX_VALUE)continue;
+                if(candidates.size()<320)candidates.add(new int[]{x,y,best});else if(best<candidates.peek()[2]){candidates.poll();candidates.add(new int[]{x,y,best});}
             }
+            ArrayList<int[]> ranked=new ArrayList<>(candidates);ranked.sort((a,z)->Integer.compare(a[2],z[2]));
+            for(int[] hit:ranked){boolean near=false;for(PointF q:hits)if(Math.hypot(q.x-hit[0],q.y-hit[1])<dp(32)){near=true;break;}if(!near)hits.add(new PointF(hit[0],hit[1]));if(hits.size()>=40)break;}
             if(hits.isEmpty()){halt("No similar targets found at this zoom");return;}
             View markers=new View(this){
                 private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -223,7 +228,7 @@ public class FarmTapService extends AccessibilityService {
                 }
             };
             WindowManager.LayoutParams lp=params(-1,-1,Gravity.TOP|Gravity.LEFT);lp.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-            try{wm.addView(markers,lp);scanMarkers=markers;scanHits.clear();scanHits.addAll(hits);safetyMessage=hits.size()+" possible matches. Review hits to record selected spots.";diagnostic(safetyMessage);updateStatus();}
+            try{wm.addView(markers,lp);scanMarkers=markers;scanHits.clear();scanHits.addAll(hits);safetyMessage=hits.size()+" ranked matches from "+templates.size()+" learned views. Review before saving.";diagnostic(safetyMessage);updateStatus();}
             catch(RuntimeException e){halt("Could not display scan preview");}
         });
     }
@@ -387,13 +392,15 @@ public class FarmTapService extends AccessibilityService {
                         textWatchdog.removeCallbacks(timeout);readingText=false;
                         if(token!=generation||!inGame())return;
                         if(!task.isSuccessful()||task.getResult()==null){callback.accept(null);return;}
+                        ArrayList<MissionRows.Line> lines=new ArrayList<>();
                         ArrayList<MissionGoal> result=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();
                         for(com.google.mlkit.vision.text.Text.TextBlock block:task.getResult().getTextBlocks()){
                             // Only parse a single line or an intact block; never merge unrelated rows.
                             ArrayList<String> labels=new ArrayList<>();labels.add(block.getText());
-                            for(com.google.mlkit.vision.text.Text.Line line:block.getLines())labels.add(line.getText());
+                            for(com.google.mlkit.vision.text.Text.Line line:block.getLines()){labels.add(line.getText());Rect box=line.getBoundingBox();if(box!=null&&lines.size()<251)lines.add(new MissionRows.Line(line.getText(),box.left,box.top,box.right,box.bottom));}
                             for(String label:labels){MissionGoal g=MissionGoal.readProgress(label);if(g!=null&&seen.add(g.key())&&result.size()<20)result.add(g);}
                         }
+                        for(MissionGoal g:MissionRows.read(lines,picture.getWidth(),picture.getHeight()))if(seen.add(g.key())&&result.size()<20)result.add(g);
                         callback.accept(result);
                     }finally{picture.recycle();}
                   });
