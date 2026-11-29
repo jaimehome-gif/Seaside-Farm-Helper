@@ -146,17 +146,23 @@ public class FarmTapService extends AccessibilityService {
         });}catch(RuntimeException e){capturing=false;callback.accept(null);}
     }
     private void learnView(){
-        if(running||capturing||points.isEmpty()||!inGame()||!geometryMatches())return;
+        if(running||capturing)return;
+        if(points.isEmpty()||!inGame()||!geometryMatches()){halt("Record valid spots first, then learn their view");return;}
         if(Build.VERSION.SDK_INT<30){safetyMessage="Smart view needs Android 11+";updateStatus();return;}
         if(dialogWarning()){safetyMessage="Close unexpected dialogs before learning";updateStatus();return;}
         stop();final int token=generation;final int p=profile;final ArrayList<PointF> targets=new ArrayList<>(points);
         capture(b->{if(token!=generation||p!=profile||!inGame()||!geometryMatches())return;
-            if(b==null){safetyMessage="Screenshot unavailable; no samples saved";updateStatus();return;}
+            if(b==null){halt("Screenshot unavailable; no samples saved");return;}
             int n=0;for(PointF point:targets){int[] v=visualSample(b,point);if(v!=null){learned.put(visualKey(point),v);n++;}}
-            saveVisuals();smart=true;safetyMessage="Learned "+n+" of "+targets.size()+" selected spots; Smart checks enabled";updateStatus();
+            saveVisuals();smart=true;safetyMessage="Learned "+n+" of "+targets.size()+" selected spots; Smart checks enabled";diagnostic(safetyMessage);updateStatus();
         });
     }
-    private void halt(String reason){stop();safetyMessage=reason;updateStatus();}
+    private void diagnostic(String message){
+        getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit()
+            .putString("last",profiles[profile]+" · "+runName+" · "+message)
+            .putLong("at",System.currentTimeMillis()).apply();
+    }
+    private void halt(String reason){diagnostic(reason);stop();safetyMessage=reason;updateStatus();}
     private boolean inGame(){
         if(!screenOn || wm==null)return false;
         android.app.KeyguardManager k=(android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE);
@@ -167,8 +173,8 @@ public class FarmTapService extends AccessibilityService {
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event){refresh();}
     private void refresh(){
-        if(!inGame()){stop();removeRecorder();hidePanel();return;}
-        if(recordedRotation!=-1&&!geometryMatches()){stop();clearAll();removeRecorder();}
+        if(!inGame()){if(running)diagnostic("Game no longer active; replay stopped");stop();removeRecorder();hidePanel();return;}
+        if(recordedRotation!=-1&&!geometryMatches()){diagnostic("Display geometry changed; saved positions cleared");stop();clearAll();removeRecorder();}
         if(panel==null&&recorder==null)showPanel();
         updateStatus();
     }
@@ -205,7 +211,7 @@ public class FarmTapService extends AccessibilityService {
         row2.addView(btn("Edit / Run",()->{if(!running){pendingName="";editing=!editing;updateStatus();}}));row2.addView(btn("Speed",()->{if(!running){pendingName="";delayIndex=(delayIndex+1)%intervals.length;delay=intervals[delayIndex];updateStatus();}}));row2.addView(btn("Repeat",()->{if(!running){pendingName="";repeatIndex=(repeatIndex+1)%repeats.length;repeat=repeats[repeatIndex];updateStatus();}}));panel.addView(row2);
         LinearLayout vision=new LinearLayout(this);vision.addView(btn("Learn view",this::learnView));smartButton=btn("Smart off",()->{if(!running&&!capturing){stop();smart=!smart;safetyMessage=smart?"Smart checks require learned spots":"Manual replay: check your screen";updateStatus();}});vision.addView(smartButton);panel.addView(vision);
         LinearLayout row3=new LinearLayout(this);
-        row3.addView(btn("Farm All",this::startAll));row3.addView(btn("Run",this::start));row3.addView(btn("STOP",()->{stop();updateStatus();}));row3.addView(btn("Exit",()->{stop();disableSelf();}));panel.addView(row3);
+        row3.addView(btn("Farm All",this::startAll));row3.addView(btn("Run",this::start));row3.addView(btn("STOP",()->{halt("Stopped by user");}));row3.addView(btn("Exit",()->{stop();disableSelf();}));panel.addView(row3);
         try{wm.addView(panel,params(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
@@ -234,7 +240,7 @@ public class FarmTapService extends AccessibilityService {
             if(event.getAction()==MotionEvent.ACTION_UP){
                 float x=event.getRawX(),y=event.getRawY();
                 removeRecorder();
-                if(inGame()&&y>minY){Point d=dimensions();recordedRotation=rotation();recordedWidth=d.x;recordedHeight=d.y;points.add(new PointF(x,y));saveRoutines();}
+                if(inGame()&&y>minY){Point d=dimensions();recordedRotation=rotation();recordedWidth=d.x;recordedHeight=d.y;PointF fresh=new PointF(x,y);learned.remove(visualKey(fresh));saveVisuals();points.add(fresh);saveRoutines();}
                 showPanel();return true;
             }return true;
         });
@@ -272,11 +278,11 @@ public class FarmTapService extends AccessibilityService {
     }
     private void step(int run){
         if(!running||generation!=run)return;
-        if(!inGame()||!geometryMatches()){stop();refresh();return;}
+        if(!inGame()||!geometryMatches()){halt("Game view or display geometry changed");refresh();return;}
         PointF p=runPoints.get(index);
         int[] pos=new int[2];if(panel!=null){panel.getLocationOnScreen(pos);if(p.x>=pos[0]&&p.x<pos[0]+panel.getWidth()&&p.y>=pos[1]&&p.y<pos[1]+panel.getHeight()){stop();updateStatus();return;}}
         if(dialogWarning()){halt("Unexpected dialog — stopped");return;}
-        if(smart){capture(b->{if(!running||generation!=run||!inGame())return;if(b==null||!visualMatch(learned.get(visualKey(p)),visualSample(b,p))){halt("Smart check: view changed or unavailable. Stopped.");return;}tap(run,p);});return;}
+        if(smart){capture(b->{if(!running||generation!=run)return;if(!inGame()){halt("Game closed during Smart check");return;}if(b==null){halt("Smart check: screenshot unavailable. Stopped.");return;}if(!geometryMatches()||!visualMatch(learned.get(visualKey(p)),visualSample(b,p))){halt("Smart check: spot "+(index+1)+" differs from learned view. Stopped.");return;}tap(run,p);});return;}
         tap(run,p);
     }
     private void tap(int run,PointF p){
@@ -287,11 +293,11 @@ public class FarmTapService extends AccessibilityService {
             @Override public void onCompleted(GestureDescription g){
                 if(!running||generation!=run)return;
                 index++;if(index==runPoints.size()){index=0;completed++;}
-                if(completed>=rounds){stop();updateStatus();return;}updateStatus();main.postDelayed(()->step(run),smart?Math.max(1200,delay):delay);
+                if(completed>=rounds){halt("Completed "+completed+" round(s) of recorded taps");return;}updateStatus();main.postDelayed(()->step(run),smart?Math.max(1200,delay):delay);
             }
-            @Override public void onCancelled(GestureDescription g){if(generation==run){stop();updateStatus();}}
+            @Override public void onCancelled(GestureDescription g){if(generation==run){halt("Android cancelled a tap");}}
         },main);
-        if(!sent){stop();updateStatus();}
+        if(!sent){halt("Android refused the tap");}
     }
     private void stop(){safetyMessage="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
