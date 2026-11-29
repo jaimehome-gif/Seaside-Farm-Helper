@@ -24,6 +24,13 @@ public final class MissionGoalTest {
         check(!a.sameGoal(MissionGoal.readProgress("Harvest Corn 3/10")),"wrong item");
         check(!a.sameGoal(MissionGoal.readProgress("Harvest Wheat 3/12")),"wrong total");
         check(a.itemKey().equals("wheat"),"normalised item");
-        System.out.println("19 mission parser, progress and action-budget assertions passed.");
+        MissionGoal partial=MissionGoal.readProgress("Harvest Wheat 7/10");
+        check(MissionGoal.matchingProgress(a,java.util.Arrays.asList(b,partial))==partial,"match only same goal");
+        check(MissionGoal.matchingProgress(a,java.util.Arrays.asList(a,partial))==null,"conflicting results");
+        check(MissionGoal.matchingProgress(partial,java.util.Arrays.asList(a))==null,"reject decreased progress");
+        check(MissionGoal.agree(complete,MissionGoal.readProgress("Harvest Wheat 10/10")),"agree on completion");
+        check(!MissionGoal.agree(complete,partial),"no agreement when counts differ");
+        check(!MissionGoal.agree(null,complete),"no agreement on absent reading");
+        System.out.println("25 mission parser, progress and action-budget assertions passed.");
     }
 }
