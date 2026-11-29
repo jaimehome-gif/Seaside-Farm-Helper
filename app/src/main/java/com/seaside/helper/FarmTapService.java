@@ -14,7 +14,7 @@ import java.util.ArrayList;
 public class FarmTapService extends AccessibilityService {
     public static final String GAME = "com.funplus.familyfarm";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2"};
+    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards"};
     private final ArrayList<ArrayList<PointF>> actionPoints = new ArrayList<>();
     private int selectedAction = 0;
     private ArrayList<PointF> points = new ArrayList<>();
@@ -73,7 +73,7 @@ public class FarmTapService extends AccessibilityService {
         selectedAction=0;points=actionPoints.get(0);editing=false;loadRoutines();loadVisuals();updateStatus();
     }
     private String actionName(int i){
-        if(i<8)return actionNames[i];
+        if(i<8||i>9)return actionNames[i];
         String name=getSharedPreferences("farm-custom-labels",MODE_PRIVATE).getString("slot"+i,actionNames[i]);
         return name==null||name.trim().isEmpty()?actionNames[i]:name.trim();
     }
@@ -198,7 +198,7 @@ public class FarmTapService extends AccessibilityService {
         }
         LinearLayout nav=new LinearLayout(this);
         profileButton=btn(profiles[profile],this::switchProfile);nav.addView(profileButton);
-        pageButton=btn("More actions",()->{if(!running){stop();page=1-page;hidePanel();showPanel();}});nav.addView(pageButton);panel.addView(nav);
+        pageButton=btn("More actions",()->{if(!running){stop();page=(page+1)%((actionNames.length+4)/5);hidePanel();showPanel();}});nav.addView(pageButton);panel.addView(nav);
         LinearLayout row=new LinearLayout(this);
         row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!points.isEmpty()){pendingName="";learned.remove(visualKey(points.get(points.size()-1)));points.remove(points.size()-1);saveVisuals();saveRoutines();updateStatus();}}));row.addView(btn("Clear spots",()->{stop();for(PointF p:points)learned.remove(visualKey(p));points.clear();saveVisuals();saveRoutines();updateStatus();}));panel.addView(row);
         LinearLayout row2=new LinearLayout(this);
@@ -213,7 +213,7 @@ public class FarmTapService extends AccessibilityService {
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
         if(!running&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText("Check farm view, then press "+pendingName+" again to run. STOP cancels.");return;}
         if(profileButton!=null){profileButton.setText(profiles[profile]);profileButton.setEnabled(!running);}
-        if(pageButton!=null)pageButton.setText(page==0?"More actions":"Main actions");
+        if(pageButton!=null)pageButton.setText("Actions "+(page+1)+"/"+((actionNames.length+4)/5));
         if(status!=null)status.setText(profiles[profile]+" · "+(running?runName:actionName(selectedAction))+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
         if(!running&&!safetyMessage.isEmpty()&&status!=null)status.setText(safetyMessage);
         if(actionPoints.size()==actionNames.length)for(int i=0;i<actionNames.length;i++){if(actionButtons[i]!=null){
@@ -280,7 +280,7 @@ public class FarmTapService extends AccessibilityService {
         tap(run,p);
     }
     private void tap(int run,PointF p){
-        if(!running||generation!=run||!inGame()||dialogWarning()){halt("Screen changed — stopped");return;}
+        if(!running||generation!=run||!inGame()||!geometryMatches()||dialogWarning()){halt("Screen changed — stopped");return;}
         Path path=new Path();path.moveTo(p.x,p.y);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
