@@ -377,6 +377,7 @@ public class FarmTapService extends AccessibilityService {
     private void readScreenText(java.util.function.Consumer<java.util.ArrayList<MissionGoal>> callback){
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){callback.accept(null);return;}
         final int token=generation,request=++textSerial;
+        final Rect overlay=new Rect();if(panel!=null){int[] p=new int[2];panel.getLocationOnScreen(p);overlay.set(p[0],p[1],p[0]+panel.getWidth(),p[1]+panel.getHeight());}
         lastScreen=null;iconReport="";rewardReport="";readingText=true;
         final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,15000);
@@ -399,8 +400,8 @@ public class FarmTapService extends AccessibilityService {
                         ArrayList<MissionGoal> result=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();
                         for(com.google.mlkit.vision.text.Text.TextBlock block:task.getResult().getTextBlocks()){
                             // Only parse a single line or an intact block; never merge unrelated rows.
-                            ArrayList<String> labels=new ArrayList<>();labels.add(block.getText());
-                            for(com.google.mlkit.vision.text.Text.Line line:block.getLines()){labels.add(line.getText());Rect box=line.getBoundingBox();if(box!=null&&lines.size()<251)lines.add(new MissionRows.Line(line.getText(),box.left,box.top,box.right,box.bottom));}
+                            ArrayList<String> labels=new ArrayList<>();Rect blockBox=block.getBoundingBox();if(blockBox!=null&&!Rect.intersects(overlay,blockBox))labels.add(block.getText());
+                            for(com.google.mlkit.vision.text.Text.Line line:block.getLines()){Rect box=line.getBoundingBox();if(box==null||Rect.intersects(overlay,box))continue;labels.add(line.getText());if(lines.size()<251)lines.add(new MissionRows.Line(line.getText(),box.left,box.top,box.right,box.bottom));}
                             for(String label:labels){MissionGoal g=MissionGoal.readProgress(label);if(g!=null&&seen.add(g.key())&&result.size()<20)result.add(g);}
                         }
                         lastScreen=ScreenContext.read(lines,picture.getWidth(),picture.getHeight());
@@ -527,6 +528,18 @@ public class FarmTapService extends AccessibilityService {
         if(!FamilyAccess.advanced()||running||capturing||readingText)return;
         stop();saved.edit().remove("icons-v1-HELICOPTER").remove("icons-v1-KITCHEN").apply();halt("Local icon examples cleared.");
     }
+    private void recogniseWithoutSetup(){
+        if(running||capturing||readingText||recorder!=null)return;
+        if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
+        stop();safetyMessage="Looking at your farm…";updateStatus();
+        final int token=generation;
+        readScreenText(rows->{
+            if(token!=generation||!inGame())return;
+            if(rows==null||lastScreen==null){halt("Could not read this screen. Try again in the game.");return;}
+            String report=FirstLook.describe(lastScreen,rows,iconReport,rewardReport);
+            halt(report);Toast.makeText(this,report,Toast.LENGTH_LONG).show();
+        });
+    }
     private void inspectScreen(){
         if(running||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
@@ -565,7 +578,7 @@ public class FarmTapService extends AccessibilityService {
             diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
         });
     }
-    private void startFamilyHelp(){if(running||capturing||readingText||recorder!=null)return;if(!FamilyAccess.helpReady())FamilyAccess.openQuickHelp(this);startFamilyHelp(null,true);}
+    private void startFamilyHelp(){if(running||capturing||readingText||recorder!=null)return;if(!FamilyAccess.helpReady()&&!FamilyAccess.openQuickHelp(this)){recogniseWithoutSetup();return;}startFamilyHelp(null,true);}
     private void startFamilyHelp(MissionGoal live,boolean allowNavigation){
         if(running||capturing||readingText||recorder!=null)return;
         if(!FamilyAccess.helpReady()){halt("Open Settings once to enable Auto farm.");return;}
@@ -680,7 +693,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
-        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Auto farm."):FamilyAccess.quickConfigured(this)?"Tap Auto farm to help your farm.":"Open Settings to set up Auto farm.");return;}
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Auto farm."):FamilyAccess.quickConfigured(this)?"Tap Auto farm to help your farm.":"Tap Auto farm to recognise this screen.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}

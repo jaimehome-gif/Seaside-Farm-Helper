@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.14");
+        title.setText("My Farm Helper 3.17");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
-        settingsButton.setOnClickListener(v -> {if(FamilyAccess.advanced())startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}); root.addView(settingsButton);
+        settingsButton.setOnClickListener(v -> new android.app.AlertDialog.Builder(this).setTitle("Android permission").setMessage("Android requires you to enable Farm Helper accessibility yourself. This lets the helper read the game screen and perform separately configured farming actions. You can turn it off at any time.").setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show()); root.addView(settingsButton);
         Button launch = new Button(this); launch.setText("Play game");launch.setTextSize(19);launch.setMinimumHeight((int)(56*getResources().getDisplayMetrics().density));
         launch.setOnClickListener(v -> {
             Intent game = getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
@@ -87,7 +87,8 @@ public class MainActivity extends Activity {
         if(grownUpButton==null)return;
         grownUpButton.setText(advanced?"Lock Settings":"Settings");
         int visibility=advanced?android.view.View.VISIBLE:android.view.View.GONE;
-        for(android.view.View v:new android.view.View[]{setupInfo,permissionStatus,settingsButton,approveButton,namesButton,toolsButton})if(v!=null)v.setVisibility(visibility);
+        for(android.view.View v:new android.view.View[]{setupInfo,approveButton,namesButton,toolsButton})if(v!=null)v.setVisibility(visibility);
+        boolean enabled=tapServiceEnabled();settingsButton.setVisibility(advanced||!enabled?android.view.View.VISIBLE:android.view.View.GONE);permissionStatus.setVisibility(advanced||!enabled?android.view.View.VISIBLE:android.view.View.GONE);
         if(web!=null)web.evaluateJavascript("if(typeof setFamilyView==='function')setFamilyView("+(!advanced)+")",null);
     }
     private void askPin(){

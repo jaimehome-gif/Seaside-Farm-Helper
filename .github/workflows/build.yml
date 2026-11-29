@@ -49,22 +49,23 @@ jobs:
       - name: Run native mission parser tests
         run: |
           mkdir -p /tmp/mission-tests
-          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java app/src/main/java/com/seaside/helper/FirstLook.java tests/FirstLookTest.java
           java -cp /tmp/mission-tests com.seaside.helper.MissionGoalTest
           java -cp /tmp/mission-tests com.seaside.helper.MissionRowsTest
           java -cp /tmp/mission-tests com.seaside.helper.ScreenContextTest
           java -cp /tmp/mission-tests com.seaside.helper.ProductIconsTest
           java -cp /tmp/mission-tests com.seaside.helper.RewardReaderTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmQueueTest
+          java -cp /tmp/mission-tests com.seaside.helper.FirstLookTest
       - run: gradle :app:assembleDebug
       - name: Verify and name APK
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > /tmp/helper-permissions.txt
           if grep -q "android.permission.INTERNET" /tmp/helper-permissions.txt; then echo "Unexpected INTERNET permission"; exit 1; fi
-          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.16.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.17.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seaside-farm-helper-debug
-          path: Seaside-Farm-Helper-3.16.apk
+          path: Seaside-Farm-Helper-3.17.apk
           if-no-files-found: error
