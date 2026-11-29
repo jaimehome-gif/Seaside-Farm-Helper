@@ -18,6 +18,12 @@ public final class MissionGoalTest {
         check(MissionGoal.parse("Harvest Wheat")==null,"missing quantity");
         check(MissionGoal.of(12,"Wheat",0,5)==null,"unsupported action");
         check(MissionGoal.of(0,"Wheat",-1,5)==null,"negative progress");
-        System.out.println("14 mission parser and action-budget assertions passed.");
+        MissionGoal complete=MissionGoal.readProgress("Harvest Wheat 10/10");
+        check(complete!=null&&complete.remaining()==0,"read completed");
+        check(a.sameGoal(complete),"same goal with updated progress");
+        check(!a.sameGoal(MissionGoal.readProgress("Harvest Corn 3/10")),"wrong item");
+        check(!a.sameGoal(MissionGoal.readProgress("Harvest Wheat 3/12")),"wrong total");
+        check(a.itemKey().equals("wheat"),"normalised item");
+        System.out.println("19 mission parser, progress and action-budget assertions passed.");
     }
 }
