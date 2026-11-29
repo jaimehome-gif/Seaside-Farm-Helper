@@ -24,6 +24,8 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<PointF> autoAnchors=new ArrayList<>();
     private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
     private boolean autoPass=false, familyRun=false, panelAdvanced=false;
+    private MissionGoal runningMission;
+    private int missionTapLimit=50;
     private int autoHits,autoSkips,cycleHits,autoRounds=1,autoChanged,autoUnconfirmed,autoPreviewCount;
     private final java.util.HashSet<Integer> attemptedAuto=new java.util.HashSet<>();
     private final ArrayList<Integer> autoActions=new ArrayList<>();
@@ -321,11 +323,34 @@ public class FarmTapService extends AccessibilityService {
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(6),dp(5),dp(6),dp(5));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);status.setMaxWidth(dp(300));status.setMaxLines(3);panel.addView(status);
         LinearLayout buttons=new LinearLayout(this);
-        Button help=btn("Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
+        Button help=btn(FamilyAccess.mission()!=null?"Help my mission":"Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
+    }
+    private void readMissions(){
+        if(!FamilyAccess.advanced()||running||capturing||recorder!=null)return;
+        stop();ArrayList<MissionGoal> found=new ArrayList<>();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        AccessibilityNodeInfo root=activeGameRoot();
+        if(root==null||dialogWarning()){if(root!=null)root.recycle();FamilyAccess.replaceDetected(found);halt("Open a clear mission screen first.");return;}
+        java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);int count=0;
+        try{while(!queue.isEmpty()&&count++<200&&found.size()<20){
+            AccessibilityNodeInfo node=queue.remove();
+            try{
+                if(node.isVisibleToUser()){
+                    for(CharSequence label:new CharSequence[]{node.getText(),node.getContentDescription()}){
+                        MissionGoal g=label==null?null:MissionGoal.parse(label.toString());
+                        if(g!=null&&seen.add(g.key()))found.add(g);
+                    }
+                }
+                for(int j=0;j<Math.min(30,node.getChildCount())&&queue.size()<200;j++){AccessibilityNodeInfo child=node.getChild(j);if(child!=null)queue.add(child);}
+            }finally{node.recycle();}
+        }}finally{while(!queue.isEmpty())queue.remove().recycle();}
+        FamilyAccess.replaceDetected(found);
+        safetyMessage=found.isEmpty()?"No readable mission text. Use manual mission help in the helper.":found.size()+" possible missions found. Review in Grown-up settings.";
+        diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
     }
     private void startFamilyHelp(){
         if(running||capturing||recorder!=null)return;
@@ -335,8 +360,9 @@ public class FarmTapService extends AccessibilityService {
         if(profile!=approved){stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
         if(!inGame()||!geometryMatches()||Build.VERSION.SDK_INT<30||dialogWarning()||autoAnchors.size()!=2){halt("Ask a grown-up to check the farm setup.");return;}
         ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
+        final MissionGoal mission=FamilyAccess.mission();
         int mask=FamilyAccess.production();
-        ArrayList<Integer> enabled=new ArrayList<>();enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);
+        ArrayList<Integer> enabled=new ArrayList<>();if(mission!=null){enabled.add(mission.action);}else{enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);}
         for(int a:enabled)for(PointF q:actionPoints.get(a)){
             int[] sample=learned.get(visualKey(a,q));if(!usefulSample(sample)||overlapsPanel(q,dp(26)))continue;
             boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-q.x,anchor.y-q.y)<dp(65))near=true;
@@ -345,7 +371,7 @@ public class FarmTapService extends AccessibilityService {
         }
         if(seq.isEmpty()){halt("No learned farm jobs. Ask a grown-up.");return;}
         stop();final int preview=generation;
-        safetyMessage="Checking your farm jobs…";updateStatus();
+        safetyMessage=mission==null?"Checking your farm jobs…":"Checking trained "+MissionGoal.verb(mission.action).toLowerCase(java.util.Locale.ROOT)+" spots for "+mission.item+"…";updateStatus();
         capture(b->{
             if(preview!=generation||!inGame()||!geometryMatches())return;
             if(dialogWarning()||!autoSceneMatches(b)){halt("Farm view changed. Ask a grown-up.");return;}
@@ -354,7 +380,7 @@ public class FarmTapService extends AccessibilityService {
             if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
             stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
             runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
-            runName="Family help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
+            runningMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
@@ -388,7 +414,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout resetRow=new LinearLayout(this);resetRow.addView(btn("Reset layout",this::resetLayout));resetRow.addView(btn("Disable helper",()->{stop();disableSelf();}));setup.addView(resetRow);
         LinearLayout autoRow=new LinearLayout(this);autoRow.addView(btn("Train Auto",this::trainAuto));autoRoundsButton=btn("Auto: 1 pass",()->{if(!running&&!capturing){stop();autoRounds=autoRounds==1?3:1;updateStatus();}});autoRow.addView(autoRoundsButton);setup.addView(autoRow);
         LinearLayout productionRow=new LinearLayout(this);productionButton=btn("Auto production: off",this::chooseProduction);productionRow.addView(productionButton);setup.addView(productionRow);
-        LinearLayout missionRow=new LinearLayout(this);missionRow.addView(btn("Mission setup",()->{if(!running&&!capturing){stop();selectedAction=12;points=actionPoints.get(12);page=2;editing=true;smart=true;hidePanel();showPanel();}}));setup.addView(missionRow);
+        LinearLayout missionRow=new LinearLayout(this);missionRow.addView(btn("Mission setup",()->{if(!running&&!capturing){stop();selectedAction=12;points=actionPoints.get(12);page=2;editing=true;smart=true;hidePanel();showPanel();}}));missionRow.addView(btn("Read missions",this::readMissions));setup.addView(missionRow);
         panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(dp(295),Math.max(dp(100),dimensions().y/2))));
         }
         LinearLayout row3=new LinearLayout(this);
@@ -398,7 +424,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
-        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?"Ready! Tap Help my farm.":"Ask a grown-up to set up farm help.");return;}
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Help my farm."):"Ask a grown-up to set up farm help.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
@@ -589,9 +615,10 @@ public class FarmTapService extends AccessibilityService {
     private void advanceAuto(int token,boolean sent){
         if(!running||generation!=token||!autoPass)return;
         if(sent){autoHits++;cycleHits++;}else autoSkips++;
+        if(runningMission!=null&&autoHits>=missionTapLimit){halt("Mission tap budget reached. Check actual mission progress in game.");return;}
         if(++index>=runPoints.size()){
             completed++;index=0;
-            if(completed>=rounds||cycleHits==0){halt(familyRun?"Farm help finished. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
+            if(completed>=rounds||cycleHits==0){halt(runningMission!=null?"Mission help finished. Check progress in the game.":familyRun?"Farm help finished. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
             cycleHits=0;updateStatus();main.postDelayed(()->step(token),15000);return;
         }
         updateStatus();main.postDelayed(()->step(token),Math.max(1200,delay));
@@ -802,7 +829,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
