@@ -24,8 +24,13 @@ const tests=`
  assert.deepEqual(cycle,{batches:6,needed:10,shortage:16,output:12,minutes:30,firstWave:2,stockAfter:6});
  const low=cycleBudget33({stock:2,reserve:5,input:2,goal:4,yield:1,machines:2,minutes:10});
  assert.equal(low.batches,0);assert.equal(low.shortage,11);assert.equal(low.minutes,0);
+ const ms=Date.UTC(2026,10,29,12),base={name:'A',item:'milk',goal:8,done:0,due:ms+1000,mode:'deliver'};
+ const mp=missionPlan34([base,{...base,name:'B',due:ms+2000},{...base,name:'C',mode:'produce'},{...base,name:'expired',due:ms-1}],new Map([['milk',10]]),ms);
+ assert.equal(mp.deliver.length,2);assert.equal(mp.deliver[0].allocated,8);assert.equal(mp.deliver[1].allocated,2);assert.equal(mp.shortage.get('milk'),6);assert.equal(mp.produce[0].remaining,8);assert.equal(mp.balance.get('milk'),0);
+ assert.equal(nextFriday34(ms),Date.UTC(2026,11,4));assert.equal(nextFriday34(Date.UTC(2026,11,4)),Date.UTC(2026,11,11));
+ assert.deepEqual(droplets34(150,160),{next:200,reached:2});assert.deepEqual(droplets34(400,0),{next:null,reached:0});
  const surplusCycle=cycleBudget33({stock:100,reserve:10,input:2,goal:5,yield:2,machines:4,minutes:10});
  assert.equal(surplusCycle.batches,3);assert.equal(surplusCycle.output,6);assert.equal(surplusCycle.minutes,10);
  `;
 new Function('document','localStorage','window','setInterval','setTimeout','Event','assert',js+'\n'+tests)(document,localStorage,{},()=>0,()=>0,class{constructor(type){this.type=type;}},assert);
-console.log('Dashboard startup and 20 regression assertions passed (simulated DOM).');
+console.log('Dashboard startup and 30 regression assertions passed (simulated DOM).');
