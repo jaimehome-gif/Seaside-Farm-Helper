@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.7");
+        title.setText("Seaside Farm Helper 2.8");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
@@ -51,9 +51,9 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->prefs.edit().putString("slot8",first.getText().toString().trim()).putString("slot9",second.getText().toString().trim()).apply()).show();
         });root.addView(names);
         Button tools=new Button(this);tools.setText("Farm tools · reminders · backup");
-        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic"},(d,i)->{
-            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Record the safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart on checks the learned appearance at each saved position. It stops on mismatches; it does not search the whole screen. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
-            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else showDiagnostic();
+        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates"},(d,i)->{
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Record the safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart on checks learned spots before replay. Scan preview searches for similar targets at the current zoom and marks candidates without tapping. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else updateDialog();
         }).show());root.addView(tools);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/helper.html");
     }
     private String pendingBackup;
-    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1"};
+    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1"};
     private static final String[] PROFILE_PREFIX={"","Island_","Cloud_"};
     private static final int MAX_BACKUP=2*1024*1024;
     private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -153,6 +153,11 @@ public class MainActivity extends Activity {
             String script="(function(){try{var data=JSON.parse("+org.json.JSONObject.quote(checked.toString())+");var keys="+new org.json.JSONArray(java.util.Arrays.asList(BACKUP_KEYS)).toString()+";var old={};keys.forEach(function(k){old[k]=localStorage.getItem(k);});try{keys.forEach(function(k){if(Object.prototype.hasOwnProperty.call(data,k))localStorage.setItem(k,data[k]);else localStorage.removeItem(k);});return true;}catch(e){keys.forEach(function(k){if(old[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[k]);});return false;}}catch(e){return false;}})()";
             web.evaluateJavascript(script,result->{if(!"true".equals(result)){note("Planner restore failed; routine backup not applied.");return;}edit.apply();names.apply();web.reload();note("Helper backup restored. Re-enable tap controls and learn views again.");});
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
+    }
+    private void updateDialog(){
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 2.8 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+            try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
+        }).show();
     }
     private void reminderDialog(){
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
