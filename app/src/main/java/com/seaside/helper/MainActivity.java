@@ -19,13 +19,17 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(12, 12, 12, 0);
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());root.setPadding(12+safe.left,12+safe.top,12+safe.right,safe.bottom);}
+            else root.setPadding(12+insets.getSystemWindowInsetLeft(),12+insets.getSystemWindowInsetTop(),12+insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
+        });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.9");
+        title.setText("Seaside Farm Helper 3.0");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
-        info.setText("Choose Seaside, Island or Cloud on the game panel. Record routines in Edit mode, then review and press twice to run. Avoid purchase buttons. External automation may violate game rules.");
+        info.setText("Open the game, then Setup to record routines. Review before running. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
@@ -51,9 +55,9 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->prefs.edit().putString("slot8",first.getText().toString().trim()).putString("slot9",second.getText().toString().trim()).apply()).show();
         });root.addView(names);
         Button tools=new Button(this);tools.setText("Farm tools · reminders · backup");
-        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates"},(d,i)->{
-            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Record the safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart on checks learned spots before replay. Scan preview searches for similar targets at the current zoom and marks candidates without tapping. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
-            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else updateDialog();
+        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders"},(d,i)->{
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Open Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old visual samples must be learned again for 3.0. Smart on checks learned spots before replay. Scan preview searches for similar targets at the current zoom and marks candidates without tapping. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else manageReminders();
         }).show());root.addView(tools);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -67,11 +71,11 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
-        setContentView(root);
+        setContentView(root);root.requestApplyInsets();
         web.loadUrl("file:///android_asset/helper.html");
     }
     private String pendingBackup;
-    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1"};
+    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1","seaside-claim-board-v1"};
     private static final String[] PROFILE_PREFIX={"","Island_","Cloud_"};
     private static final int MAX_BACKUP=2*1024*1024;
     private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -160,9 +164,18 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 2.9 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.0 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
+    }
+    private void manageReminders(){
+        java.util.ArrayList<ReminderReceiver.Entry> list=ReminderReceiver.entries(this);
+        if(list.isEmpty()){note("No saved pending reminders.");return;}
+        String[] rows=new String[list.size()];for(int i=0;i<rows.length;i++){ReminderReceiver.Entry e=list.get(i);rows[i]=e.name+" — "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(e.due));}
+        new android.app.AlertDialog.Builder(this).setTitle("Pending reminders (tap to cancel)").setItems(rows,(d,i)->{
+            ReminderReceiver.Entry entry=list.get(i);
+            new android.app.AlertDialog.Builder(this).setTitle("Cancel reminder?").setMessage(entry.name).setNegativeButton("Keep",null).setPositiveButton("Cancel reminder",(x,y)->{ReminderReceiver.cancel(this,entry.id);note("Reminder cancelled");}).show();
+        }).setNegativeButton("Close",null).show();
     }
     private void reminderDialog(){
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
@@ -174,13 +187,9 @@ public class MainActivity extends Activity {
         EditText name=new EditText(this),mins=new EditText(this);name.setHint("Farm task name");name.setSingleLine();name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});mins.setHint("Minutes until ready");mins.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);mins.setText("30");fields.addView(name);fields.addView(mins);
         new android.app.AlertDialog.Builder(this).setTitle("Notify me when ready").setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Schedule",(d,w)->{
             try{String label=name.getText().toString().trim();int minutes=Integer.parseInt(mins.getText().toString());if(label.isEmpty()||minutes<1||minutes>10080)throw new IllegalArgumentException();
-                int id=(int)(System.currentTimeMillis()&0x7fffffff);
-                Intent intent=new Intent(this,ReminderReceiver.class).putExtra("name",label).putExtra("id",id);
-                android.app.PendingIntent pi=android.app.PendingIntent.getBroadcast(this,id,intent,android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_UPDATE_CURRENT);
-                android.app.AlarmManager am=(android.app.AlarmManager)getSystemService(ALARM_SERVICE);
-                am.setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,android.os.SystemClock.elapsedRealtime()+minutes*60000L,pi);
-                Toast.makeText(this,"Reminder scheduled. Android may delay delivery; reboot clears it.",Toast.LENGTH_LONG).show();
-            }catch(Exception e){Toast.makeText(this,"Enter a name and 1–10080 minutes",Toast.LENGTH_LONG).show();}
+                ReminderReceiver.create(this,label,minutes);
+                note("Reminder scheduled. Android may delay delivery; reminders are restored after reboot when allowed.");
+            }catch(Exception e){note("Could not schedule. Enter a name, 1–10080 minutes, and keep fewer than 100 reminders.");}
         }).show();
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==41&&results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)reminderDialog();}
