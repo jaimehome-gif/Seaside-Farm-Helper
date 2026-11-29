@@ -31,7 +31,8 @@ final class FreeResources {
         return 50;
     }
     static boolean inRewardMode(String label){
-        return reward(label)||navigation(label)||"open rewards".equals(label)||"return to farm".equals(label);
+        String s=AutonomousJob.norm(label);
+        return reward(s)||navigation(s)||"open rewards".equals(s)||"return to farm".equals(s);
     }
     static List<String> observations(ScreenContext screen,List<MissionRows.Line> lines,int w,int h){
         LinkedHashSet<String> out=new LinkedHashSet<>();
