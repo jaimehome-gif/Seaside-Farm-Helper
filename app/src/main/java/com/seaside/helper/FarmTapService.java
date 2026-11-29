@@ -117,7 +117,7 @@ public class FarmTapService extends AccessibilityService {
             panel.addView(shortcuts);
         }
         LinearLayout row=new LinearLayout(this);
-        row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!points.isEmpty()){points.remove(points.size()-1);saveRoutines();updateStatus();}}));row.addView(btn("Clear spots",()->{stop();points.clear();saveRoutines();updateStatus();}));panel.addView(row);
+        row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!points.isEmpty()){pendingName="";points.remove(points.size()-1);saveRoutines();updateStatus();}}));row.addView(btn("Clear spots",()->{stop();points.clear();saveRoutines();updateStatus();}));panel.addView(row);
         LinearLayout row2=new LinearLayout(this);
         row2.addView(btn("Edit / Run",()->{if(!running){pendingName="";editing=!editing;updateStatus();}}));row2.addView(btn("Speed",()->{if(!running){pendingName="";delayIndex=(delayIndex+1)%intervals.length;delay=intervals[delayIndex];updateStatus();}}));row2.addView(btn("Repeat",()->{if(!running){pendingName="";repeatIndex=(repeatIndex+1)%repeats.length;repeat=repeats[repeatIndex];updateStatus();}}));panel.addView(row2);
         LinearLayout row3=new LinearLayout(this);
@@ -126,6 +126,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
+        if(!running&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText("Check farm view, then press "+pendingName+" again to run. STOP cancels.");return;}
         if(status!=null)status.setText((running?runName:actionNames[selectedAction])+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
         if(actionPoints.size()==actionNames.length)for(int i=0;i<actionNames.length;i++){if(actionButtons[i]!=null){
             actionButtons[i].setText(actionNames[i]+(editing||actionPoints.get(i).isEmpty()?"\nSet up":"\nRun"));
@@ -136,6 +137,7 @@ public class FarmTapService extends AccessibilityService {
     private void removeRecorder(){if(recorder!=null){try{wm.removeView(recorder);}catch(RuntimeException ignored){}recorder=null;}}
     private void record(){
         if(!inGame()||running||points.size()>=50)return;
+        pendingName="";
         int minY=Math.max(dp(155),panel==null?0:panel.getHeight()+dp(8));
         hidePanel();
         TextView v=new TextView(this);v.setText("Set up "+actionNames[selectedAction]+": tap a safe farm spot.\nTap this top instruction area to cancel.");v.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);v.setTextSize(16);v.setTextColor(Color.WHITE);v.setBackgroundColor(0x33224433);
