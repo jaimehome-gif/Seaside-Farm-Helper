@@ -34,8 +34,17 @@ const tests=`
  assert.equal(familyClaims35([{name:'stale',area:'Blueprint daily',status:'ready',day:'2026-11-28'},{name:'ready',area:'Cloud main',status:'ready',day:'2026-11-28'},{name:'claimed',area:'Cloud main',status:'claimed',day:'2026-11-29'}],'2026-11-29')[0].name,'ready');
  assert.equal(familyClaims35([{area:'Blueprint daily',status:'ready',day:'2026-11-28'}],'2026-11-29').length,0);
  assert.ok(typeof setFamilyView==='function');
+ const coinJob={gross:120,cost:20,minutes:5,batches:10};
+ assert.deepEqual(moneyPlan313(coinJob,200,100,550),{net:100,rate:1200,batches:4,minutes:20,final:600,reached:true,affordable:true});
+ assert.equal(moneyPlan313(coinJob,110,100,550).batches,0);
+ assert.equal(moneyPlan313({...coinJob,gross:10},200,100,550).batches,0);
+ assert.equal(moneyPlan313({...coinJob,batches:2},200,100,550).final,400);
+ assert.equal(moneyPlan313(coinJob,600,100,550).batches,0);
+ assert.deepEqual(rcPlan313(3,10,2,1,2),{planned:5,projected:8,remaining:2});
+ assert.equal(rcPlan313(10,5,0,0,0).remaining,0);
+ assert.equal(moneyPlan313({...coinJob,cost:0},100,100,200).batches,1);
  const surplusCycle=cycleBudget33({stock:100,reserve:10,input:2,goal:5,yield:2,machines:4,minutes:10});
  assert.equal(surplusCycle.batches,3);assert.equal(surplusCycle.output,6);assert.equal(surplusCycle.minutes,10);
  `;
 new Function('document','localStorage','window','setInterval','setTimeout','Event','assert',js+'\n'+tests)(document,localStorage,{},()=>0,()=>0,class{constructor(type){this.type=type;}},assert);
-console.log('Dashboard startup and 35 regression assertions passed (simulated DOM).');
+console.log('Dashboard startup and 43 regression assertions passed (simulated DOM).');
