@@ -13,6 +13,7 @@ public final class RewardReaderTest {
         check(read("Ready to claim: 1 RC for 5000 coins").isEmpty(),"exchange not grant");
         check(RewardReader.eligible(ScreenContext.Kind.DAILY_QUEST),"daily");
         check(!RewardReader.eligible(ScreenContext.Kind.SHOP)&&!RewardReader.eligible(ScreenContext.Kind.TRADE),"exclude stores");
-        System.out.println("8 reward-reader assertions passed (synthetic OCR text).");
+        check(RewardReader.eligible(ScreenContext.Kind.REWARDS),"earned reward panels");
+        System.out.println("9 reward-reader assertions passed (synthetic OCR text).");
     }
 }
