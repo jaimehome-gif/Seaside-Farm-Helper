@@ -316,7 +316,7 @@ public class FarmTapService extends AccessibilityService {
         pageButton=btn("More actions",()->{if(!running&&!capturing){stop();page=(page+1)%((actionNames.length+4)/5);hidePanel();showPanel();}});nav.addView(pageButton);setup.addView(nav);
         LinearLayout row=new LinearLayout(this);
         row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!capturing&&!points.isEmpty()&&geometryMatches()){pendingName="";learned.remove(visualKey(points.get(points.size()-1)));points.remove(points.size()-1);saveVisuals();saveRoutines();updateStatus();}}));row.addView(btn("Clear spots",()->{if(running||capturing||recordedRotation!=-1&&!geometryMatches())return;stop();for(PointF p:points)learned.remove(visualKey(p));points.clear();saveVisuals();saveRoutines();updateStatus();}));setup.addView(row);
-        LinearLayout batchRow=new LinearLayout(this);batchRow.addView(btn("Record many",this::recordBatch));batchRow.addView(btn("Ready run",this::readyRun));setup.addView(batchRow);
+        LinearLayout batchRow=new LinearLayout(this);batchRow.addView(btn("Record many",this::recordBatch));batchRow.addView(btn("Ready run",this::readyRun));batchRow.addView(btn("Ready farm",this::readyFarm));setup.addView(batchRow);
         LinearLayout row2=new LinearLayout(this);
         row2.addView(btn("Edit / Run",()->{if(!running&&!capturing){pendingName="";editing=!editing;updateStatus();}}));row2.addView(btn("Speed",()->{if(!running){pendingName="";delayIndex=(delayIndex+1)%intervals.length;delay=intervals[delayIndex];updateStatus();}}));row2.addView(btn("Repeat",()->{if(!running){pendingName="";repeatIndex=(repeatIndex+1)%repeats.length;repeat=repeats[repeatIndex];updateStatus();}}));setup.addView(row2);
         LinearLayout vision=new LinearLayout(this);vision.addView(btn("Learn view",this::learnView));smartButton=btn("Smart off",()->{if(!running&&!capturing){stop();smart=!smart;safetyMessage=smart?"Smart checks require learned spots":"Manual replay: check your screen";updateStatus();}});vision.addView(smartButton);setup.addView(vision);
@@ -327,13 +327,13 @@ public class FarmTapService extends AccessibilityService {
         }
         LinearLayout row3=new LinearLayout(this);
         row3.addView(btn("Farm All",this::startAll));row3.addView(btn("Run",this::start));row3.addView(btn("STOP",()->{halt("Stopped by user");}));row3.addView(btn(compact?"Setup":"Compact",()->{if(!running&&!capturing){stop();compact=!compact;hidePanel();showPanel();}}));panel.addView(row3);
-        if(compact){LinearLayout move=new LinearLayout(this);move.addView(btn("Ready run",this::readyRun));move.addView(btn("Learn",this::learnView));move.addView(btn("Scan",this::scanFarm));move.addView(btn("Review",this::reviewScan));move.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(move);}
+        if(compact){LinearLayout move=new LinearLayout(this);move.addView(btn("Ready run",this::readyRun));move.addView(btn("Ready farm",this::readyFarm));panel.addView(move);LinearLayout move2=new LinearLayout(this);move2.addView(btn("Learn",this::learnView));move2.addView(btn("Scan",this::scanFarm));move2.addView(btn("Review",this::reviewScan));move2.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(move2);}
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
     private void updateStatus(){
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
-        if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText("ready".equals(pendingKey)?readyPoints.size()+" matching spots. Press Ready run again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
+        if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText(pendingKey.startsWith("ready")?readyPoints.size()+" matching spots. Press "+pendingName+" again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
         if(profileButton!=null){profileButton.setText(profiles[profile]);profileButton.setEnabled(!running);}
         if(pageButton!=null)pageButton.setText("Actions "+(page+1)+"/"+((actionNames.length+4)/5));
         if(status!=null)status.setText(profiles[profile]+" · "+(running?runName:actionName(selectedAction))+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
@@ -379,9 +379,9 @@ public class FarmTapService extends AccessibilityService {
                 // Capture only after the recording overlay is gone. Never tap during setup.
                 final int token=generation;
                 main.postDelayed(()->{
-                    if(token!=generation||!inGame()||!geometryMatches()||selectedAction!=action||profile!=activeProfile){showPanel();return;}
+                    if(token!=generation||recorder!=null||!inGame()||!geometryMatches()||selectedAction!=action||profile!=activeProfile){if(recorder==null)showPanel();return;}
                     capture(b->{
-                        if(token!=generation||!inGame()||!geometryMatches()||profile!=activeProfile||selectedAction!=action){showPanel();return;}
+                        if(token!=generation||recorder!=null||!inGame()||!geometryMatches()||profile!=activeProfile||selectedAction!=action){if(recorder==null)showPanel();return;}
                         int n=0;
                         if(b!=null&&!dialogWarning())for(PointF p:added){int[] sample=overlapsPanel(p,dp(24))?null:visualSample(b,p);if(usefulSample(sample)){learned.put(visualKey(p),sample);n++;}}
                         saveVisuals();safetyMessage="Saved "+added.size()+" spots; learned "+n+". Review before running.";
@@ -402,30 +402,41 @@ public class FarmTapService extends AccessibilityService {
     private ArrayList<int[]> readyTemplates=new ArrayList<>();
     private long readyUntil=0;
     private int readyAction=-1,readyProfile=-1;
-    private void readyRun(){
-        if(running||capturing)return;
-        if(!inGame()||!geometryMatches()||dialogWarning()||points.isEmpty()){halt("Record and learn safe targets in the current farm first");return;}
+    private void readyRun(){readyCheck(false);}
+    private void readyFarm(){readyCheck(true);}
+    private void readyCheck(boolean all){
+        if(running||capturing||recorder!=null)return;
+        if(!inGame()||!geometryMatches()||dialogWarning()){halt("Record and learn safe targets in the current farm first");return;}
         if(!smart){halt("Enable Smart mode to check ready targets");return;}
+        final String key=all?"ready-farm":"ready",name=all?"Ready farm":"Ready run";
+        final int action=all?-1:selectedAction,activeProfile=profile;
         long now=SystemClock.elapsedRealtime();
-        if("ready".equals(pendingKey)&&!pendingName.isEmpty()&&now<=readyUntil&&readyAction==selectedAction&&readyProfile==profile&&!readyPoints.isEmpty()){
+        if(key.equals(pendingKey)&&!pendingName.isEmpty()&&now<=readyUntil&&readyAction==action&&readyProfile==profile&&!readyPoints.isEmpty()){
             ArrayList<PointF> selected=new ArrayList<>(readyPoints);ArrayList<int[]> templates=new ArrayList<>(readyTemplates);
-            // One bounded pass, with the existing fresh check before every tap.
-            confirmSequence(selected,templates,"Ready run","ready",1);return;
+            confirmSequence(selected,templates,name,key,1);return;
         }
-        stop();final int token=generation,action=selectedAction,activeProfile=profile;
-        final ArrayList<PointF> candidates=new ArrayList<>(points);
+        stop();final int token=generation;
+        final ArrayList<PointF> candidates=new ArrayList<>();
+        final ArrayList<int[]> samples=new ArrayList<>();
+        // Harvest and collection only: no planting, feeding, spending or cross-screen tasks.
+        for(int a:all?new int[]{0,2}:new int[]{selectedAction}){
+            for(PointF p:actionPoints.get(a)){candidates.add(p);samples.add(learned.get(visualKey(a,p)));}
+        }
+        if(candidates.isEmpty()){halt("Record the routine's farm spots first");return;}
         capture(b->{
-            if(token!=generation||!inGame()||!geometryMatches()||action!=selectedAction||activeProfile!=profile)return;
+            if(token!=generation||recorder!=null||!inGame()||!geometryMatches()||(!all&&action!=selectedAction)||activeProfile!=profile)return;
             if(b==null||dialogWarning()){halt("Could not check the current farm view");return;}
             ArrayList<PointF> good=new ArrayList<>();ArrayList<int[]> templates=new ArrayList<>();
-            for(PointF p:candidates){
-                int[] learnedSample=learned.get(visualKey(action,p));
-                if(learnedSample!=null&&!overlapsPanel(p,dp(24))&&visualMatch(learnedSample,visualSample(b,p))){good.add(p);templates.add(learnedSample);}
+            for(int i=0;i<candidates.size();i++){
+                PointF p=candidates.get(i);int[] learnedSample=samples.get(i);
+                if(learnedSample==null||overlapsPanel(p,dp(24))||!visualMatch(learnedSample,visualSample(b,p)))continue;
+                boolean duplicate=false;for(PointF old:good)if(Math.hypot(p.x-old.x,p.y-old.y)<dp(12)){duplicate=true;break;}
+                if(!duplicate&&good.size()<50){good.add(p);templates.add(learnedSample);}
             }
             if(good.isEmpty()){halt("No learned targets match now. Check farm view or learn again.");return;}
             readyPoints=good;readyTemplates=templates;readyAction=action;readyProfile=activeProfile;
-            pendingKey="ready";pendingName="Ready run";pendingUntil=SystemClock.elapsedRealtime()+5000;readyUntil=pendingUntil;
-            if(status!=null)status.setText(good.size()+" of "+candidates.size()+" spots match. Review, then press Ready run again within 5s.");
+            pendingKey=key;pendingName=name;pendingUntil=SystemClock.elapsedRealtime()+5000;readyUntil=pendingUntil;
+            updateStatus();
         });
     }
     private void record(){
