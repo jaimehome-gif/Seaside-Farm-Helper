@@ -24,7 +24,11 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<PointF> autoAnchors=new ArrayList<>();
     private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
     private boolean autoPass=false, familyRun=false, panelAdvanced=false;
-    private MissionGoal runningMission;
+    private MissionGoal runningMission,lastMission;
+    private boolean readingText=false;
+    private int textSerial=0;
+    private com.google.mlkit.vision.text.TextRecognizer textReader;
+    private final Handler textWatchdog=new Handler(Looper.getMainLooper());
     private int missionTapLimit=50;
     private int autoHits,autoSkips,cycleHits,autoRounds=1,autoChanged,autoUnconfirmed,autoPreviewCount;
     private final java.util.HashSet<Integer> attemptedAuto=new java.util.HashSet<>();
@@ -326,11 +330,91 @@ public class FarmTapService extends AccessibilityService {
         Button help=btn(FamilyAccess.mission()!=null?"Help my mission":"Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
+        if(lastMission!=null){Button progress=btn("Check mission progress",this::checkMissionProgress);progress.setMinimumHeight(dp(44));panel.addView(progress);}
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
+    private String itemSignature(int action){
+        StringBuilder signature=new StringBuilder();
+        for(PointF q:actionPoints.get(action)){
+            int[] sample=learned.get(visualKey(action,q));
+            signature.append(visualKey(action,q)).append(':').append(java.util.Arrays.hashCode(sample)).append(';');
+        }
+        return signature.toString();
+    }
+    private String trainedItem(int action){
+        if(!MissionGoal.supported(action)||actionPoints.get(action).isEmpty())return "";
+        if(!itemSignature(action).equals(saved.getString(prefKey("itemSignature"+action),"")))return "";
+        return saved.getString(prefKey("itemName"+action),"");
+    }
+    private void tagItem(){
+        if(!FamilyAccess.advanced()||running||capturing||readingText||!MissionGoal.supported(selectedAction)||!geometryMatches()||points.isEmpty()){halt("Select and learn a farming routine first.");return;}
+        for(PointF p:points)if(!usefulSample(learned.get(visualKey(p)))){halt("Learn every spot in this routine first.");return;}
+        stop();final int active=profile,action=selectedAction;
+        final String signature=itemSignature(action);
+        EditText input=new EditText(this);input.setSingleLine();input.setHint("Exact item, e.g. Wheat");input.setText(trainedItem(action));input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+          .setTitle("Label "+actionName(action)+" routine")
+          .setMessage("Only label this routine if every spot is for the same item. Review the game and avoid purchase controls. Changing the spots or learned samples invalidates the label.")
+          .setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save label",(d,w)->{
+            if(!FamilyAccess.advanced()||active!=profile||action!=selectedAction||!signature.equals(itemSignature(action)))return;
+            MissionGoal goal=MissionGoal.of(action,input.getText().toString(),0,1);
+            if(goal==null){halt("Enter a supported item name.");return;}
+            saved.edit().putString(prefKey("itemName"+action),goal.itemKey()).putString(prefKey("itemSignature"+action),signature).apply();
+            safetyMessage="Saved "+actionName(action)+" label: "+goal.item;updateStatus();
+          }).create();
+        if(dialog.getWindow()!=null)dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+        try{dialog.show();}catch(RuntimeException e){halt("Cannot open item label dialog");}
+    }
+    private void readScreenText(java.util.function.Consumer<java.util.ArrayList<MissionGoal>> callback){
+        if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){callback.accept(null);return;}
+        final int token=generation,request=++textSerial;
+        readingText=true;
+        final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;if(token==generation)callback.accept(null);}};
+        textWatchdog.postDelayed(timeout,15000);
+        capture(b->{
+            if(request!=textSerial||token!=generation||!inGame()||b==null){if(request==textSerial){textWatchdog.removeCallbacks(timeout);readingText=false;if(token==generation)callback.accept(null);}return;}
+            Bitmap owned;
+            try{owned=b.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException e){owned=null;}
+            if(owned==null){textWatchdog.removeCallbacks(timeout);readingText=false;callback.accept(null);return;}
+            final Bitmap picture=owned;
+            try{
+                if(textReader==null)textReader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                textReader.process(com.google.mlkit.vision.common.InputImage.fromBitmap(picture,0))
+                  .addOnCompleteListener(getMainExecutor(),task->{
+                    try{
+                        if(request!=textSerial)return;
+                        textWatchdog.removeCallbacks(timeout);readingText=false;
+                        if(token!=generation||!inGame())return;
+                        if(!task.isSuccessful()||task.getResult()==null){callback.accept(null);return;}
+                        ArrayList<MissionGoal> result=new ArrayList<>();java.util.HashSet<String> seen=new java.util.HashSet<>();
+                        for(com.google.mlkit.vision.text.Text.TextBlock block:task.getResult().getTextBlocks()){
+                            // Only parse a single line or an intact block; never merge unrelated rows.
+                            ArrayList<String> labels=new ArrayList<>();labels.add(block.getText());
+                            for(com.google.mlkit.vision.text.Text.Line line:block.getLines())labels.add(line.getText());
+                            for(String label:labels){MissionGoal g=MissionGoal.readProgress(label);if(g!=null&&seen.add(g.key())&&result.size()<20)result.add(g);}
+                        }
+                        callback.accept(result);
+                    }finally{picture.recycle();}
+                  });
+            }catch(RuntimeException ex){picture.recycle();textWatchdog.removeCallbacks(timeout);readingText=false;if(token==generation)callback.accept(null);}
+        });
+    }
+    private void checkMissionProgress(){
+        if(running||capturing||readingText||recorder!=null)return;
+        if(lastMission==null){halt("No mission run to check yet.");return;}
+        final MissionGoal expected=lastMission;stop();safetyMessage="Reading mission progress…";updateStatus();
+        readScreenText(rows->{
+            if(rows==null){halt("Could not read progress. Check the mission in game.");return;}
+            MissionGoal match=null;
+            for(MissionGoal g:rows)if(expected.sameGoal(g)){if(match!=null&&match.done!=g.done){halt("Conflicting progress readings. Check in game.");return;}match=g;}
+            if(match==null||match.done<expected.done){halt("Mission progress not confirmed. Open its mission screen.");return;}
+            if(match.done==match.total)halt("Screen reads "+match.done+"/"+match.total+" — check your reward in game.");
+            else halt("Screen reads "+match.done+"/"+match.total+" "+match.item+". "+match.remaining()+" left.");
+        });
+    }
     private void readMissions(){
-        if(!FamilyAccess.advanced()||running||capturing||recorder!=null)return;
+        if(!FamilyAccess.advanced()||running||capturing||readingText||recorder!=null)return;
         stop();ArrayList<MissionGoal> found=new ArrayList<>();
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         AccessibilityNodeInfo root=activeGameRoot();
@@ -348,12 +432,17 @@ public class FarmTapService extends AccessibilityService {
                 for(int j=0;j<Math.min(30,node.getChildCount())&&queue.size()<200;j++){AccessibilityNodeInfo child=node.getChild(j);if(child!=null)queue.add(child);}
             }finally{node.recycle();}
         }}finally{while(!queue.isEmpty())queue.remove().recycle();}
-        FamilyAccess.replaceDetected(found);
-        safetyMessage=found.isEmpty()?"No readable mission text. Use manual mission help in the helper.":found.size()+" possible missions found. Review in Grown-up settings.";
-        diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
+        safetyMessage="Reading mission text on screen…";updateStatus();
+        readScreenText(rows->{
+            if(!FamilyAccess.advanced())return;
+            if(rows!=null)for(MissionGoal g:rows)if(g.remaining()>0&&seen.add(g.key())&&found.size()<20)found.add(g);
+            FamilyAccess.replaceDetected(found);
+            safetyMessage=found.isEmpty()?"No readable mission requirement. Use manual mission help.":found.size()+" possible missions found. Review in Grown-up settings.";
+            diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
+        });
     }
     private void startFamilyHelp(){
-        if(running||capturing||recorder!=null)return;
+        if(running||capturing||readingText||recorder!=null)return;
         if(!FamilyAccess.helpReady()){halt("Ask a grown-up to approve farm help first.");return;}
         int approved=FamilyAccess.profile();
         if(approved<0||approved>=profiles.length){halt("Ask a grown-up to choose the farm.");return;}
@@ -363,6 +452,7 @@ public class FarmTapService extends AccessibilityService {
         final MissionGoal mission=FamilyAccess.mission();
         int mask=FamilyAccess.production();
         ArrayList<Integer> enabled=new ArrayList<>();if(mission!=null){enabled.add(mission.action);}else{enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);}
+        if(mission!=null&&!mission.itemKey().equals(trainedItem(mission.action))){halt("Ask a grown-up to label the learned routine for "+mission.item+".");return;}
         for(int a:enabled)for(PointF q:actionPoints.get(a)){
             int[] sample=learned.get(visualKey(a,q));if(!usefulSample(sample)||overlapsPanel(q,dp(26)))continue;
             boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-q.x,anchor.y-q.y)<dp(65))near=true;
@@ -380,7 +470,7 @@ public class FarmTapService extends AccessibilityService {
             if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
             stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
             runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
-            runningMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
+            runningMission=mission;if(mission!=null)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
@@ -415,6 +505,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout autoRow=new LinearLayout(this);autoRow.addView(btn("Train Auto",this::trainAuto));autoRoundsButton=btn("Auto: 1 pass",()->{if(!running&&!capturing){stop();autoRounds=autoRounds==1?3:1;updateStatus();}});autoRow.addView(autoRoundsButton);setup.addView(autoRow);
         LinearLayout productionRow=new LinearLayout(this);productionButton=btn("Auto production: off",this::chooseProduction);productionRow.addView(productionButton);setup.addView(productionRow);
         LinearLayout missionRow=new LinearLayout(this);missionRow.addView(btn("Mission setup",()->{if(!running&&!capturing){stop();selectedAction=12;points=actionPoints.get(12);page=2;editing=true;smart=true;hidePanel();showPanel();}}));missionRow.addView(btn("Read missions",this::readMissions));setup.addView(missionRow);
+        LinearLayout tagRow=new LinearLayout(this);tagRow.addView(btn("Label item",this::tagItem));tagRow.addView(btn("Check progress",this::checkMissionProgress));setup.addView(tagRow);
         panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(dp(295),Math.max(dp(100),dimensions().y/2))));
         }
         LinearLayout row3=new LinearLayout(this);
@@ -829,8 +920,8 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
-    @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
+    @Override public void onDestroy(){stop();if(textReader!=null){textReader.close();textReader=null;}removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
 }
