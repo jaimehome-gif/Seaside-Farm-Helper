@@ -43,8 +43,13 @@ const tests=`
  assert.deepEqual(rcPlan313(3,10,2,1,2),{planned:5,projected:8,remaining:2});
  assert.equal(rcPlan313(10,5,0,0,0).remaining,0);
  assert.equal(moneyPlan313({...coinJob,cost:0},100,100,200).batches,1);
+ $('moneyBalance313').value='200';$('moneyReserve313').value='100';$('moneyGoal313').value='550';
+ moneyJobs313=[{name:'Ready wheat',item:'Wheat',action:'0',gross:120,cost:20,minutes:5,batches:10},{name:'Too costly',item:'Milk',action:'2',gross:1000,cost:200,minutes:1,batches:10},{name:'Planner only',gross:1000,cost:0,minutes:1,batches:10}];
+ assert.deepEqual(coinCandidates314().map(x=>x.item),['Wheat']);
+ assert.equal(coinCandidates314()[0].batches,4);
+ $('moneyBalance313').value='';assert.equal(coinCandidates314().length,0);
  const surplusCycle=cycleBudget33({stock:100,reserve:10,input:2,goal:5,yield:2,machines:4,minutes:10});
  assert.equal(surplusCycle.batches,3);assert.equal(surplusCycle.output,6);assert.equal(surplusCycle.minutes,10);
  `;
 new Function('document','localStorage','window','setInterval','setTimeout','Event','assert',js+'\n'+tests)(document,localStorage,{},()=>0,()=>0,class{constructor(type){this.type=type;}},assert);
-console.log('Dashboard startup and 43 regression assertions passed (simulated DOM).');
+console.log('Dashboard startup and 46 regression assertions passed (simulated DOM).');
