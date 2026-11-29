@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.6");
+        title.setText("Seaside Farm Helper 2.7");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
@@ -50,10 +50,10 @@ public class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle("Name your tap routines").setView(fields)
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->prefs.edit().putString("slot8",first.getText().toString().trim()).putString("slot9",second.getText().toString().trim()).apply()).show();
         });root.addView(names);
-        Button tools=new Button(this);tools.setText("Smart help · reminders · export game APKs");
-        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs"},(d,i)->{
+        Button tools=new Button(this);tools.setText("Farm tools · reminders · backup");
+        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic"},(d,i)->{
             if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Record the safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart on checks the learned appearance at each saved position. It stops on mismatches; it does not search the whole screen. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
-            else if(i==1)reminderDialog();else chooseExport();
+            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else showDiagnostic();
         }).show());root.addView(tools);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -69,6 +69,90 @@ public class MainActivity extends Activity {
         root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setContentView(root);
         web.loadUrl("file:///android_asset/helper.html");
+    }
+    private String pendingBackup;
+    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1"};
+    private static final String[] PROFILE_PREFIX={"","Island_","Cloud_"};
+    private static final int MAX_BACKUP=2*1024*1024;
+    private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private boolean tapServiceEnabled(){
+        android.view.accessibility.AccessibilityManager m=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
+        if(m!=null)for(android.accessibilityservice.AccessibilityServiceInfo i:m.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+            android.content.pm.ServiceInfo si=i.getResolveInfo().serviceInfo;
+            if(si!=null&&getPackageName().equals(si.packageName)&&FarmTapService.class.getName().equals(si.name))return true;
+        }return false;
+    }
+    private void showDiagnostic(){
+        android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
+        long at=p.getLong("at",0);String detail=p.getString("last","No automation diagnostic recorded.");
+        if(at>0)detail+="\n"+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(at));
+        new android.app.AlertDialog.Builder(this).setTitle("Last automation diagnostic").setMessage(detail).setPositiveButton("OK",null).show();
+    }
+    private void exportBackup(){
+        if(web==null)return;
+        org.json.JSONArray keys=new org.json.JSONArray(java.util.Arrays.asList(BACKUP_KEYS));
+        web.evaluateJavascript("(function(){var o={};"+keys.toString()+".forEach(function(k){var v=localStorage.getItem(k);if(v!==null)o[k]=v;});return JSON.stringify(o);})()",value->{
+            try{
+                Object raw=new org.json.JSONTokener(value).nextValue();if(!(raw instanceof String))throw new IllegalArgumentException();
+                org.json.JSONObject planner=new org.json.JSONObject((String)raw),backup=new org.json.JSONObject(),routines=new org.json.JSONObject(),labels=new org.json.JSONObject();
+                android.content.SharedPreferences prefs=getSharedPreferences("farm-routines-v1",MODE_PRIVATE),names=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
+                for(String prefix:PROFILE_PREFIX)if(prefs.contains(prefix+"points")){
+                    org.json.JSONObject profile=new org.json.JSONObject();
+                    profile.put("points",new org.json.JSONArray(prefs.getString(prefix+"points","[]")));
+                    for(String k:new String[]{"rotation","width","height"})profile.put(k,prefs.getInt(prefix+k,-1));
+                    routines.put(prefix.isEmpty()?"Seaside":prefix.substring(0,prefix.length()-1),profile);
+                }
+                for(int i:new int[]{8,9})labels.put("slot"+i,names.getString("slot"+i,"Custom "+(i-7)));
+                backup.put("format","seaside-helper-backup-1").put("planner",planner).put("routines",routines).put("labels",labels);
+                pendingBackup=backup.toString();if(pendingBackup.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX_BACKUP){pendingBackup=null;note("Backup is too large");return;}
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"Farm-Helper-backup.json"),43);
+            }catch(Exception e){note("Could not collect helper backup");}
+        });
+    }
+    private void chooseRestore(){
+        if(tapServiceEnabled()){note("Disable the Farm Helper accessibility service before restoring. Re-enable it afterwards.");return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Restore helper backup").setMessage("Restore replaces saved helper plans, routine locations and custom names. Visual samples are cleared for safety, and notifications are not restored. Only use your own trusted backup. It does not restore your Family Farm account.").setNegativeButton("Cancel",null).setPositiveButton("Choose backup",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"),44)).show();
+    }
+    private String readBackup(android.net.Uri uri)throws Exception{
+        try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+            if(in==null)throw new java.io.IOException();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>MAX_BACKUP)throw new java.io.IOException("Too large");out.write(buf,0,n);}return out.toString("UTF-8");
+        }
+    }
+    private void restoreBackup(android.net.Uri uri){
+        if(tapServiceEnabled()){note("Disable tap controls before restoring");return;}
+        try{
+            org.json.JSONObject b=new org.json.JSONObject(readBackup(uri));
+            if(!"seaside-helper-backup-1".equals(b.optString("format")))throw new IllegalArgumentException();
+            org.json.JSONObject planner=b.getJSONObject("planner"),routines=b.getJSONObject("routines"),labels=b.getJSONObject("labels"),checked=new org.json.JSONObject();
+            for(String key:BACKUP_KEYS)if(planner.has(key)){
+                String data=planner.getString(key);Object parsed=new org.json.JSONTokener(data).nextValue();
+                if(!(parsed instanceof org.json.JSONObject)&&!(parsed instanceof org.json.JSONArray))throw new IllegalArgumentException();
+                if(key.equals("seaside-helper-v1")){
+                    if(!(parsed instanceof org.json.JSONObject))throw new IllegalArgumentException();
+                    for(String field:new String[]{"timers","profits","stock","tasks"})((org.json.JSONObject)parsed).getJSONArray(field);
+                }
+                checked.put(key,data);
+            }
+            android.content.SharedPreferences.Editor edit=getSharedPreferences("farm-routines-v1",MODE_PRIVATE).edit().clear();
+            for(String prefix:PROFILE_PREFIX){
+                String profile=prefix.isEmpty()?"Seaside":prefix.substring(0,prefix.length()-1);
+                if(!routines.has(profile))continue;
+                org.json.JSONObject p=routines.getJSONObject(profile);int rotation=p.getInt("rotation"),width=p.getInt("width"),height=p.getInt("height");org.json.JSONArray outer=p.getJSONArray("points");
+                if(outer.length()>11)throw new IllegalArgumentException();
+                boolean empty=true;
+                for(int i=0;i<outer.length();i++){org.json.JSONArray a=outer.getJSONArray(i);if(a.length()>50)throw new IllegalArgumentException();
+                    for(int j=0;j<a.length();j++){empty=false;org.json.JSONArray pt=a.getJSONArray(j);if(pt.length()!=2)throw new IllegalArgumentException();double x=pt.getDouble(0),y=pt.getDouble(1);if(!Double.isFinite(x)||!Double.isFinite(y)||x<0||y<0||x>=width||y>=height)throw new IllegalArgumentException();}
+                }
+                if(empty)continue;
+                if(rotation<0||rotation>3||width<1||height<1||width>10000||height>10000)throw new IllegalArgumentException();
+                edit.putString(prefix+"points",outer.toString()).putInt(prefix+"rotation",rotation).putInt(prefix+"width",width).putInt(prefix+"height",height);
+            }
+            android.content.SharedPreferences.Editor names=getSharedPreferences("farm-custom-labels",MODE_PRIVATE).edit().clear();
+            for(int i:new int[]{8,9}){String v=labels.optString("slot"+i,"Custom "+(i-7));if(v.length()>18)throw new IllegalArgumentException();names.putString("slot"+i,v);}
+            if(web==null)throw new IllegalStateException();
+            String script="(function(){try{var data=JSON.parse("+org.json.JSONObject.quote(checked.toString())+");var keys="+new org.json.JSONArray(java.util.Arrays.asList(BACKUP_KEYS)).toString()+";var old={};keys.forEach(function(k){old[k]=localStorage.getItem(k);});try{keys.forEach(function(k){if(Object.prototype.hasOwnProperty.call(data,k))localStorage.setItem(k,data[k]);else localStorage.removeItem(k);});return true;}catch(e){keys.forEach(function(k){if(old[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[k]);});return false;}}catch(e){return false;}})()";
+            web.evaluateJavascript(script,result->{if(!"true".equals(result)){note("Planner restore failed; routine backup not applied.");return;}edit.apply();names.apply();web.reload();note("Helper backup restored. Re-enable tap controls and learn views again.");});
+        }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void reminderDialog(){
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
@@ -99,6 +183,12 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==43){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pendingBackup!=null){
+                try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(pendingBackup.getBytes(java.nio.charset.StandardCharsets.UTF_8));note("Helper backup saved.");}catch(Exception e){note("Backup could not be saved.");}
+            }pendingBackup=null;return;
+        }
+        if(code==44){if(result==RESULT_OK&&data!=null&&data.getData()!=null)restoreBackup(data.getData());return;}
         if(code!=42||result!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri destination=data.getData();
         Toast.makeText(this,"Exporting APK files…",Toast.LENGTH_LONG).show();
