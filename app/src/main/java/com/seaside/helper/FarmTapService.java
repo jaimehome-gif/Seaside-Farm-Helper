@@ -14,11 +14,16 @@ import java.util.ArrayList;
 public class FarmTapService extends AccessibilityService {
     public static final String GAME = "com.funplus.familyfarm";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String[] actionNames = {"Harvest", "Plant", "Collect"};
+    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water"};
     private final ArrayList<ArrayList<PointF>> actionPoints = new ArrayList<>();
     private int selectedAction = 0;
     private ArrayList<PointF> points = new ArrayList<>();
-    private final Button[] actionButtons = new Button[3];
+    private final Button[] actionButtons = new Button[actionNames.length];
+    private final ArrayList<PointF> runPoints = new ArrayList<>();
+    private boolean editing=false, allRun=false;
+    private int recordedWidth=-1, recordedHeight=-1;
+    private String runName="";
+    private android.content.SharedPreferences saved;
     private WindowManager wm;
     private LinearLayout panel;
     private TextView status;
@@ -39,9 +44,10 @@ public class FarmTapService extends AccessibilityService {
     @Override protected void onServiceConnected(){
         wm=(WindowManager)getSystemService(WINDOW_SERVICE);
         if(actionPoints.isEmpty()){
-            actionPoints.add(points);
-            actionPoints.add(new ArrayList<>());
-            actionPoints.add(new ArrayList<>());
+            for(int i=0;i<actionNames.length;i++)actionPoints.add(new ArrayList<>());
+            points=actionPoints.get(0);
+            saved=getSharedPreferences("farm-routines-v1",MODE_PRIVATE);
+            loadRoutines();
         }
         screenOn=((PowerManager)getSystemService(POWER_SERVICE)).isInteractive();
         IntentFilter f=new IntentFilter(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_SCREEN_ON);
@@ -49,6 +55,28 @@ public class FarmTapService extends AccessibilityService {
         refresh();
     }
     private int rotation(){return wm.getDefaultDisplay().getRotation();}
+    private Point dimensions(){Point p=new Point();wm.getDefaultDisplay().getRealSize(p);return p;}
+    private boolean geometryMatches(){Point p=dimensions();return recordedRotation==rotation()&&recordedWidth==p.x&&recordedHeight==p.y;}
+    private void saveRoutines(){
+        if(saved==null)return;
+        try{org.json.JSONArray outer=new org.json.JSONArray();
+            for(ArrayList<PointF> a:actionPoints){org.json.JSONArray inner=new org.json.JSONArray();
+                for(PointF p:a)inner.put(new org.json.JSONArray().put(p.x).put(p.y));outer.put(inner);}
+            saved.edit().putString("points",outer.toString()).putInt("rotation",recordedRotation).putInt("width",recordedWidth).putInt("height",recordedHeight).apply();
+        }catch(Exception ignored){}
+    }
+    private void loadRoutines(){
+        recordedRotation=saved.getInt("rotation",-1);recordedWidth=saved.getInt("width",-1);recordedHeight=saved.getInt("height",-1);
+        try{if(recordedRotation==-1||!geometryMatches()){clearAll();return;}
+            org.json.JSONArray outer=new org.json.JSONArray(saved.getString("points","[]"));
+            for(int i=0;i<Math.min(actionNames.length,outer.length());i++){
+                org.json.JSONArray inner=outer.getJSONArray(i);
+                for(int j=0;j<Math.min(50,inner.length());j++){org.json.JSONArray p=inner.getJSONArray(j);
+                    float x=(float)p.getDouble(0),y=(float)p.getDouble(1);
+                    if(Float.isFinite(x)&&Float.isFinite(y)&&x>=0&&x<recordedWidth&&y>=0&&y<recordedHeight)actionPoints.get(i).add(new PointF(x,y));}
+            }
+        }catch(Exception e){clearAll();}
+    }
     private boolean inGame(){
         if(!screenOn || wm==null)return false;
         android.app.KeyguardManager k=(android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE);
@@ -60,15 +88,15 @@ public class FarmTapService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event){refresh();}
     private void refresh(){
         if(!inGame()){stop();removeRecorder();hidePanel();return;}
-        if(recordedRotation!=-1&&rotation()!=recordedRotation){stop();clearAll();removeRecorder();}
+        if(recordedRotation!=-1&&!geometryMatches()){stop();clearAll();removeRecorder();}
         if(panel==null&&recorder==null)showPanel();
         updateStatus();
     }
-    private void clearAll(){for(ArrayList<PointF> a:actionPoints)a.clear();recordedRotation=-1;}
+    private void clearAll(){for(ArrayList<PointF> a:actionPoints)a.clear();recordedRotation=-1;recordedWidth=-1;recordedHeight=-1;saveRoutines();}
     private void chooseAction(int action){
         if(running)return;
         selectedAction=action;points=actionPoints.get(action);
-        if(points.isEmpty()){updateStatus();record();}else start();
+        if(editing||points.isEmpty()){pendingName="";editing=true;updateStatus();record();}else start();
     }
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private WindowManager.LayoutParams params(int width,int height,int gravity){
@@ -80,33 +108,35 @@ public class FarmTapService extends AccessibilityService {
         if(panel!=null||!inGame())return;
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(5),dp(4),dp(5),dp(4));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);panel.addView(status);
-        LinearLayout shortcuts=new LinearLayout(this);
-        for(int i=0;i<actionNames.length;i++){
-            final int action=i;actionButtons[i]=btn(actionNames[i],()->chooseAction(action));
-            actionButtons[i].setTextSize(14);
-            shortcuts.addView(actionButtons[i]);
+        for(int first=0;first<actionNames.length;first+=3){
+            LinearLayout shortcuts=new LinearLayout(this);
+            for(int i=first;i<Math.min(first+3,actionNames.length);i++){
+                final int action=i;actionButtons[i]=btn(actionNames[i],()->chooseAction(action));
+                actionButtons[i].setTextSize(12);shortcuts.addView(actionButtons[i]);
+            }
+            panel.addView(shortcuts);
         }
-        panel.addView(shortcuts);
         LinearLayout row=new LinearLayout(this);
-        row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!points.isEmpty()){points.remove(points.size()-1);updateStatus();}}));row.addView(btn("Clear spots",()->{stop();points.clear();updateStatus();}));panel.addView(row);
+        row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!points.isEmpty()){points.remove(points.size()-1);saveRoutines();updateStatus();}}));row.addView(btn("Clear spots",()->{stop();points.clear();saveRoutines();updateStatus();}));panel.addView(row);
         LinearLayout row2=new LinearLayout(this);
-        row2.addView(btn("Speed",()->{if(!running){delayIndex=(delayIndex+1)%intervals.length;delay=intervals[delayIndex];updateStatus();}}));row2.addView(btn("Repeat",()->{if(!running){repeatIndex=(repeatIndex+1)%repeats.length;repeat=repeats[repeatIndex];updateStatus();}}));panel.addView(row2);
+        row2.addView(btn("Edit / Run",()->{if(!running){pendingName="";editing=!editing;updateStatus();}}));row2.addView(btn("Speed",()->{if(!running){pendingName="";delayIndex=(delayIndex+1)%intervals.length;delay=intervals[delayIndex];updateStatus();}}));row2.addView(btn("Repeat",()->{if(!running){pendingName="";repeatIndex=(repeatIndex+1)%repeats.length;repeat=repeats[repeatIndex];updateStatus();}}));panel.addView(row2);
         LinearLayout row3=new LinearLayout(this);
-        row3.addView(btn("Run selected",this::start));row3.addView(btn("STOP",()->{stop();updateStatus();}));row3.addView(btn("Exit",()->{stop();disableSelf();}));panel.addView(row3);
+        row3.addView(btn("Farm All",this::startAll));row3.addView(btn("Run",this::start));row3.addView(btn("STOP",()->{stop();updateStatus();}));row3.addView(btn("Exit",()->{stop();disableSelf();}));panel.addView(row3);
         try{wm.addView(panel,params(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
     private void updateStatus(){
-        if(status!=null)status.setText(actionNames[selectedAction]+" • "+(running?"RUNNING "+completed+"/"+rounds:points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" spots • "+delay+" ms • "+repeat+" rounds");
-        if(actionPoints.size()==3)for(int i=0;i<3;i++){if(actionButtons[i]!=null){
-            actionButtons[i].setText(actionNames[i]+(actionPoints.get(i).isEmpty()?"\nSet up":"\nRun"));
+        if(status!=null)status.setText((running?runName:actionNames[selectedAction])+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
+        if(actionPoints.size()==actionNames.length)for(int i=0;i<actionNames.length;i++){if(actionButtons[i]!=null){
+            actionButtons[i].setText(actionNames[i]+(editing||actionPoints.get(i).isEmpty()?"\nSet up":"\nRun"));
             actionButtons[i].setEnabled(!running);
         }}
     }
     private void hidePanel(){if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;}}
     private void removeRecorder(){if(recorder!=null){try{wm.removeView(recorder);}catch(RuntimeException ignored){}recorder=null;}}
     private void record(){
-        if(!inGame()||running)return;
+        if(!inGame()||running||points.size()>=50)return;
+        int minY=Math.max(dp(155),panel==null?0:panel.getHeight()+dp(8));
         hidePanel();
         TextView v=new TextView(this);v.setText("Set up "+actionNames[selectedAction]+": tap a safe farm spot.\nTap this top instruction area to cancel.");v.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);v.setTextSize(16);v.setTextColor(Color.WHITE);v.setBackgroundColor(0x33224433);
         recorder=v;
@@ -114,34 +144,58 @@ public class FarmTapService extends AccessibilityService {
             if(event.getAction()==MotionEvent.ACTION_UP){
                 float x=event.getRawX(),y=event.getRawY();
                 removeRecorder();
-                if(inGame()&&y>dp(155)){recordedRotation=rotation();points.add(new PointF(x,y));}
+                if(inGame()&&y>minY){Point d=dimensions();recordedRotation=rotation();recordedWidth=d.x;recordedHeight=d.y;points.add(new PointF(x,y));saveRoutines();}
                 showPanel();return true;
             }return true;
         });
         try{wm.addView(v,params(-1,-1,Gravity.TOP|Gravity.LEFT));}catch(RuntimeException e){recorder=null;showPanel();}
     }
     private void start(){
-        if(running||points.isEmpty()||!inGame()||recordedRotation!=rotation())return;
-        running=true;index=0;completed=0;rounds=repeat;int run=++generation;updateStatus();main.postDelayed(()->step(run),1200);
+        if(running||points.isEmpty()||!inGame()||!geometryMatches())return;
+        begin(new ArrayList<>(points),actionNames[selectedAction],repeat);
+    }
+    private void startAll(){
+        if(running||editing||!inGame()||!geometryMatches())return;
+        ArrayList<PointF> combined=new ArrayList<>();
+        // Only combine compatible main-farm routines; neighbour cleaning is separate.
+        for(int i:new int[]{0,1,2,3,4,6})combined.addAll(actionPoints.get(i));
+        if(combined.isEmpty())return;
+        begin(combined,"Farm All",1);
+    }
+    private void begin(ArrayList<PointF> sequence,String name,int count){
+        confirmSequence(sequence,name,count);
+    }
+    private String pendingName="";
+    private long pendingUntil=0;
+    private void confirmSequence(ArrayList<PointF> sequence,String name,int count){
+        long now=SystemClock.elapsedRealtime();
+        if(!name.equals(pendingName)||now>pendingUntil){
+            pendingName=name;pendingUntil=now+5000;
+            if(status!=null)status.setText("Check farm view: "+sequence.size()+" saved taps.\nPress "+name+" again within 5s to run. Avoid purchase dialogs.");
+            return;
+        }
+        pendingName="";pendingUntil=0;
+        runPoints.clear();runPoints.addAll(sequence);runName=name;
+        running=true;editing=false;index=0;completed=0;rounds=count;int run=++generation;updateStatus();main.postDelayed(()->step(run),1200);
     }
     private void step(int run){
         if(!running||generation!=run)return;
-        if(!inGame()||recordedRotation!=rotation()){stop();refresh();return;}
-        PointF p=points.get(index);
+        if(!inGame()||!geometryMatches()){stop();refresh();return;}
+        PointF p=runPoints.get(index);
         int[] pos=new int[2];if(panel!=null){panel.getLocationOnScreen(pos);if(p.x>=pos[0]&&p.x<pos[0]+panel.getWidth()&&p.y>=pos[1]&&p.y<pos[1]+panel.getHeight()){stop();updateStatus();return;}}
         Path path=new Path();path.moveTo(p.x,p.y);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(!running||generation!=run)return;
-                index++;if(index==points.size()){index=0;completed++;}
+                index++;if(index==runPoints.size()){index=0;completed++;}
                 if(completed>=rounds){stop();updateStatus();return;}updateStatus();main.postDelayed(()->step(run),delay);
             }
             @Override public void onCancelled(GestureDescription g){if(generation==run){stop();updateStatus();}}
         },main);
         if(!sent){stop();updateStatus();}
     }
-    private void stop(){running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();clearAll();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
