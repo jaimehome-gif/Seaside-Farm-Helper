@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.5");
+        title.setText("Seaside Farm Helper 2.6");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
