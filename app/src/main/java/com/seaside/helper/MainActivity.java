@@ -21,11 +21,11 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.3");
+        title.setText("Seaside Farm Helper 2.4");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
-        info.setText("Open the game for seven saved routines. Choose Edit / Run to set up spots. Review the farm view and press the action twice to run. Never record purchase buttons. External automation may violate game rules.");
+        info.setText("Choose Seaside, Island or Cloud on the game panel. Record routines in Edit mode, then review and press twice to run. Avoid purchase buttons. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
@@ -36,6 +36,20 @@ public class MainActivity extends Activity {
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
             else startActivity(game);
         }); root.addView(launch);
+        Button names=new Button(this);names.setText("Name custom routines");
+        names.setOnClickListener(v->{
+            android.content.SharedPreferences prefs=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
+            LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
+            EditText first=new EditText(this),second=new EditText(this);
+            first.setHint("Custom 1");second.setHint("Custom 2");
+            first.setSingleLine();second.setSingleLine();
+            first.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(18)});
+            second.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(18)});
+            first.setText(prefs.getString("slot8","Custom 1"));second.setText(prefs.getString("slot9","Custom 2"));
+            fields.addView(first);fields.addView(second);
+            new android.app.AlertDialog.Builder(this).setTitle("Name your tap routines").setView(fields)
+                .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->prefs.edit().putString("slot8",first.getText().toString().trim()).putString("slot9",second.getText().toString().trim()).apply()).show();
+        });root.addView(names);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
