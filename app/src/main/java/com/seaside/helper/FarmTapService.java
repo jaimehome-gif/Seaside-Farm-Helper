@@ -27,7 +27,11 @@ public class FarmTapService extends AccessibilityService {
     private MissionGoal runningMission,lastMission;
     private ScreenContext lastScreen;
     private String iconReport="",rewardReport="",nextReport="";
-    private int semanticReadRetries;
+    private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
+    private boolean semanticTreeComplete;
+    private ArrayList<MissionRows.Line> semanticLines=new ArrayList<>();
+    private final ArrayList<MissionGoal> semanticGoals=new ArrayList<>();
+    private int semanticWidth,semanticHeight;
     private boolean semanticRun=false,semanticTextSafe=false;
     private long semanticDeadline;
     private int semanticChanges;
@@ -383,7 +387,7 @@ public class FarmTapService extends AccessibilityService {
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){callback.accept(null);return;}
         final int token=generation,request=++textSerial;
         final Rect overlay=new Rect();if(panel!=null){int[] p=new int[2];panel.getLocationOnScreen(p);overlay.set(p[0],p[1],p[0]+panel.getWidth(),p[1]+panel.getHeight());}
-        lastScreen=null;iconReport="";rewardReport="";nextReport="";semanticTextSafe=false;readingText=true;
+        lastScreen=null;iconReport="";rewardReport="";nextReport="";semanticTextSafe=false;semanticLines.clear();readingText=true;
         final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,15000);
         capture(b->{
@@ -410,7 +414,8 @@ public class FarmTapService extends AccessibilityService {
                             for(String label:labels){MissionGoal g=MissionGoal.readProgress(label);if(g!=null&&seen.add(g.key())&&result.size()<20)result.add(g);}
                         }
                         lastScreen=ScreenContext.read(lines,picture.getWidth(),picture.getHeight());
-                        semanticTextSafe=ReadyAction.safeScreen(lastScreen,lines,picture.getWidth(),picture.getHeight());
+                        semanticLines=new ArrayList<>(lines);semanticWidth=picture.getWidth();semanticHeight=picture.getHeight();
+                        semanticTextSafe=AutonomousJob.safeScreen(lastScreen,lines,semanticWidth,semanticHeight);
                         nextReport=FarmNext.report(lastScreen,lines,picture.getWidth(),picture.getHeight());
                         if(RewardReader.eligible(lastScreen.kind))rewardReport=android.text.TextUtils.join("\n",RewardReader.read(lines,picture.getWidth(),picture.getHeight()));
                         if(lastScreen.kind==ScreenContext.Kind.HELICOPTER||lastScreen.kind==ScreenContext.Kind.KITCHEN)iconReport=readProductIcons(picture,lines,lastScreen.kind);
@@ -538,12 +543,12 @@ public class FarmTapService extends AccessibilityService {
     private void recogniseWithoutSetup(){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+60000;semanticChanges=0;semanticReadRetries=0;semanticAttempted.clear();
+        stop();semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+180000;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
         safetyMessage="Looking for ready farm jobs…";updateStatus();
         semanticScan(generation,null);
     }
-    // No coordinates are generated or tapped. Use only an explicit, visible, enabled
-    // game-owned accessibility click action. Re-read screen and control before use.
+    // Never generate coordinate taps. A game-owned clickable node must have an exact
+    // safe semantic label or a single exact OCR label inside it, and pass two screen reads.
     private static final class ReadyNode {
         final String label,key;final Rect bounds;
         ReadyNode(String label,Rect bounds){this.label=label;this.bounds=new Rect(bounds);key=label+"@"+bounds.flattenToString();}
@@ -552,28 +557,32 @@ public class FarmTapService extends AccessibilityService {
         if(!node.isVisibleToUser()||!node.isEnabled()||!node.isClickable()||node.isEditable()||node.getPackageName()==null||!GAME.contentEquals(node.getPackageName()))return null;
         boolean click=false;for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==AccessibilityNodeInfo.ACTION_CLICK)click=true;
         if(!click)return null;
-        String label=ReadyAction.label(node.getText(),node.getContentDescription());if(label==null)return null;
+        String label=AutonomousJob.label(node.getText(),node.getContentDescription());
         Rect box=new Rect();node.getBoundsInScreen(box);Point d=dimensions();
         if(box.width()<dp(16)||box.height()<dp(16)||box.left<0||box.top<0||box.right>d.x||box.bottom>d.y||box.width()>d.x/3||box.height()>d.y/3)return null;
         if(panel!=null){int[] xy=new int[2];panel.getLocationOnScreen(xy);Rect overlay=new Rect(xy[0],xy[1],xy[0]+panel.getWidth(),xy[1]+panel.getHeight());if(Rect.intersects(box,overlay))return null;}
+        String visual=AutonomousJob.ocrLabel(semanticLines,box.left,box.top,box.right,box.bottom,semanticWidth,semanticHeight);
+        if(label==null){if(!AutonomousJob.norm(node.getText()).isEmpty()||!AutonomousJob.norm(node.getContentDescription()).isEmpty())return null;label=visual;}
+        if(label==null||(visual!=null&&!label.equals(visual))||!AutonomousJob.allowed(label,lastScreen,label.equals(visual)))return null;
         return new ReadyNode(label,box);
     }
     private ArrayList<ReadyNode> readyNodes(){
-        ArrayList<ReadyNode> out=new ArrayList<>();AccessibilityNodeInfo root=activeGameRoot();if(root==null)return out;
+        semanticTreeComplete=false;ArrayList<ReadyNode> out=new ArrayList<>();AccessibilityNodeInfo root=activeGameRoot();if(root==null)return out;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);int count=0;
         boolean incomplete=false;
         try{while(!queue.isEmpty()){
             if(count++>=250){incomplete=true;break;}
             AccessibilityNodeInfo n=queue.remove();
-            try{ReadyNode candidate=readyNode(n);if(candidate!=null)out.add(candidate);
+            try{if(n.isVisibleToUser()&&(AutonomousJob.danger(n.getText())||AutonomousJob.danger(n.getContentDescription()))){incomplete=true;break;}
+                ReadyNode candidate=readyNode(n);if(candidate!=null)out.add(candidate);
                 if(n.getChildCount()>40){incomplete=true;break;}
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)queue.add(child);}
             }finally{n.recycle();}
         }}finally{while(!queue.isEmpty())queue.remove().recycle();}
-        if(incomplete)out.clear();return out;
+        if(incomplete)out.clear();semanticTreeComplete=!incomplete;return out;
     }
     private boolean semanticClick(ReadyNode target,int token){
-        if(!semanticRun||generation!=token||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
+        if(!semanticRun||generation!=token||!semanticTextSafe||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
         AccessibilityNodeInfo root=activeGameRoot();if(root==null)return false;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);
         AccessibilityNodeInfo match=null;int count=0,matches=0;boolean incomplete=false;
@@ -581,7 +590,8 @@ public class FarmTapService extends AccessibilityService {
             while(!queue.isEmpty()){
                 if(count++>=250){incomplete=true;break;}
                 AccessibilityNodeInfo n=queue.remove();
-                try{ReadyNode candidate=readyNode(n);if(candidate!=null&&target.key.equals(candidate.key)){matches++;if(match==null)match=AccessibilityNodeInfo.obtain(n);}
+                try{if(n.isVisibleToUser()&&(AutonomousJob.danger(n.getText())||AutonomousJob.danger(n.getContentDescription()))){incomplete=true;break;}
+                    ReadyNode candidate=readyNode(n);if(candidate!=null&&target.key.equals(candidate.key)){matches++;if(match==null)match=AccessibilityNodeInfo.obtain(n);}
                     if(n.getChildCount()>40){incomplete=true;break;}
                     for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)queue.add(child);}
                 }finally{n.recycle();}
@@ -597,40 +607,61 @@ public class FarmTapService extends AccessibilityService {
         readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||lastScreen==null){
-                if(previous==null&&semanticChanges==0&&semanticReadRetries++==0){safetyMessage="Reading farm again…";updateStatus();main.postDelayed(()->semanticScan(token,null),1200);return;}
+                if(semanticReadRetries++==0){safetyMessage="Reading farm again…";updateStatus();main.postDelayed(()->semanticScan(token,previous),1200);return;}
                 halt("Could not read this screen. No further actions.");return;
             }
-            if(!semanticTextSafe||!rows.isEmpty()||dialogWarning()){
+            semanticReadRetries=0;
+            if(!semanticTextSafe||dialogWarning()){
                 String report=FirstLook.describe(lastScreen,rows,iconReport,rewardReport)+(nextReport.isEmpty()?"":"\n"+nextReport);
-                if(semanticChanges>0)report=""+semanticChanges+" ready controls changed. "+report;
-                halt(report);return;
+                halt(semanticChanges+" changed controls; stopped on an unverified screen. "+report);return;
             }
+            if(lastScreen.kind==ScreenContext.Kind.MISSION){semanticGoals.clear();semanticGoals.addAll(rows);}
             ArrayList<ReadyNode> candidates=readyNodes();
+            if(!semanticTreeComplete){halt("Game controls could not be safely inspected. No further actions.");return;}
             if(previous!=null){
-                for(ReadyNode n:candidates)if(previous.key.equals(n.key)){halt("Ready control did not change. Stopped without retrying.");return;}
-                semanticChanges++;
+                boolean remains=false;
+                for(ReadyNode n:candidates)if(previous.key.equals(n.key))remains=true;
+                if(remains){
+                    if(semanticVerifyRetry++==0){safetyMessage="Waiting for the game to update…";updateStatus();main.postDelayed(()->semanticScan(token,previous),2200);return;}
+                    halt("Ready control did not change. No repeat action sent.");return;
+                }
+                semanticChanges++;semanticVerifyRetry=0;
             }
-            if(semanticChanges>=5){halt("Auto farm finished: "+semanticChanges+" ready controls changed. Check your farm.");return;}
+            if(semanticChanges>=20){halt("Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.");return;}
             ReadyNode target=null;
             final String previousLabel=previous==null?null:previous.label;
-            candidates.sort(java.util.Comparator.comparingInt(n->FarmNext.priority(n.label,previousLabel)));
+            candidates.sort(java.util.Comparator.comparingInt(n->AutonomousJob.priority(n.label,previousLabel,semanticGoals)));
             for(ReadyNode n:candidates){
                 if(semanticAttempted.contains(n.key))continue;
                 int same=0;for(ReadyNode other:candidates)if(n.key.equals(other.key)||Rect.intersects(n.bounds,other.bounds))same++;
                 if(same==1){target=n;break;}
             }
             if(target==null){
-                String report=semanticChanges>0?"Auto farm finished: "+semanticChanges+" ready controls changed. Check your farm.":"No verified ready farm controls found. No taps made.";
+                if(semanticChanges==0&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
+                    stop();startFamilyHelp(null,true);return;
+                }
+                if(semanticIdle++<2){safetyMessage="Waiting for ready jobs…";updateStatus();main.postDelayed(()->semanticScan(token,null),5000);return;}
+                String report=semanticChanges>0?"Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.":"No verified ready game controls found. No actions sent.";
                 halt(report+(nextReport.isEmpty()?"":"\n"+nextReport));return;
             }
+            semanticIdle=0;
             final ReadyNode selected=target;
             safetyMessage="Checking "+selected.label+"…";updateStatus();
+            // Independently read the screen again immediately before activation.
             main.postDelayed(()->{
                 if(token!=generation||!semanticRun)return;
-                semanticAttempted.add(selected.key);
-                if(!semanticClick(selected,token)){halt("Ready control changed or could not be activated. Stopped.");return;}
-                safetyMessage="Checking farm after action…";updateStatus();
-                main.postDelayed(()->semanticScan(token,selected),1800);
+                readScreenText(fresh->{
+                    if(token!=generation||!semanticRun)return;
+                    if(fresh==null||!semanticTextSafe||dialogWarning()){halt("Screen changed before action. Stopped.");return;}
+                    ArrayList<ReadyNode> confirmed=readyNodes();
+                    int matching=0;
+                    for(ReadyNode n:confirmed)if(selected.key.equals(n.key)||Rect.intersects(n.bounds,selected.bounds))matching++;
+                    if(!semanticTreeComplete||matching!=1||confirmed.stream().noneMatch(n->selected.key.equals(n.key))){halt("Control changed or became ambiguous. Stopped.");return;}
+                    semanticAttempted.add(selected.key);
+                    if(!semanticClick(selected,token)){halt("Ready control changed or could not be activated. Stopped.");return;}
+                    safetyMessage="Checking farm after action…";updateStatus();
+                    main.postDelayed(()->semanticScan(token,selected),1800);
+                });
             },700);
         });
     }
@@ -672,7 +703,7 @@ public class FarmTapService extends AccessibilityService {
             diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
         });
     }
-    private void startFamilyHelp(){if(running||semanticRun||capturing||readingText||recorder!=null)return;if(!FamilyAccess.helpReady()&&!FamilyAccess.openQuickHelp(this)){recogniseWithoutSetup();return;}startFamilyHelp(null,true);}
+    private void startFamilyHelp(){if(running||semanticRun||capturing||readingText||recorder!=null)return;if(!FamilyAccess.helpReady()){recogniseWithoutSetup();return;}startFamilyHelp(null,true);}
     private void startFamilyHelp(MissionGoal live,boolean allowNavigation){
         if(running||capturing||readingText||recorder!=null)return;
         if(!FamilyAccess.helpReady()){halt("Open Settings once to enable Auto farm.");return;}
@@ -787,7 +818,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
-        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Auto farm."):FamilyAccess.quickConfigured(this)?"Tap Auto farm to help your farm.":"Tap Auto farm to find ready jobs.");return;}
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Farm everything."):FamilyAccess.quickConfigured(this)?"Tap Farm everything to help your farm.":"Tap Farm everything to find ready jobs.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
