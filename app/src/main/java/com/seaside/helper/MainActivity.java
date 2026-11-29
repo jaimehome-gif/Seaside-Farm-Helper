@@ -44,8 +44,8 @@ public class MainActivity extends Activity {
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
             else startActivity(game);
         }); root.addView(launch);
-        grownUpButton=new Button(this);grownUpButton.setText("Grown-up settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
-        approveButton=new Button(this);approveButton.setText("Approve farm session");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
+        grownUpButton=new Button(this);grownUpButton.setText("Settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
+        approveButton=new Button(this);approveButton.setText("Farm setup");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
         Button names=new Button(this);namesButton=names;names.setText("Name custom routines");
         names.setOnClickListener(v->{if(!FamilyAccess.advanced())return;
             android.content.SharedPreferences prefs=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         Button tools=new Button(this);toolsButton=tools;tools.setText("Farm tools · reminders · backup");
         tools.setOnClickListener(v->{if(!FamilyAccess.advanced())return;new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders","Approve mission help","Approve coin job"},(d,i)->{
             if(!FamilyAccess.advanced())return;
-            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Unlock Grown-up settings first. Open the game, then Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. On a mission screen, grown-ups can open Setup > Read missions, then return to the helper and choose Farm tools > Approve mission help. Read missions combines Android accessibility labels and local Latin screenshot text recognition. Recognition can be wrong. Label item binds a learned routine to one exact item; changed spots or samples require a fresh label. Optionally teach exactly one Open missions button in the farm view and one Close missions button in the mission view, then enable navigation in the mission approval. Starting on the mission view rereads the approved goal and only closes a visually matching button. The helper checks the farm and button before opening it, then reads the mission progress twice; both readings must agree. If the screen differs it stops. If unavailable, enter the mission manually. Mission help runs only the approved trained routine, with a capped number of taps; it can read matching visible mission progress, but cannot independently verify server rewards. Grown-ups can also use Mission setup to select a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan compares up to eight learned ready appearances at the current zoom and ranks candidates. Review every candidate before saving. The mission reader can associate a written objective such as Harvest 6 Corn with a unique matching progress counter to its right. Icon-only tasks and missing or ambiguous progress still require manual review. Read screen distinguishes visible order, kitchen, fishing, store and event panels and reports readable stock/count fields without making purchases, delivering items or claiming rewards. Known non-mission panels are excluded from mission recognition. In Kitchen or Helicopter Order panels, Teach icon saves a small locally labelled example. Read screen reports possible named shortages for matching icons above counters. Teach examples on that same panel type and zoom, review the result, and clear mistaken labels with Clear icons. This feature does not tap game controls or submit orders. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Unlock Settings first. Open the game, then Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. On a mission screen, grown-ups can open Setup > Read missions, then return to the helper and choose Farm tools > Approve mission help. Read missions combines Android accessibility labels and local Latin screenshot text recognition. Recognition can be wrong. Label item binds a learned routine to one exact item; changed spots or samples require a fresh label. Optionally teach exactly one Open missions button in the farm view and one Close missions button in the mission view, then enable navigation in the mission approval. Starting on the mission view rereads the approved goal and only closes a visually matching button. The helper checks the farm and button before opening it, then reads the mission progress twice; both readings must agree. If the screen differs it stops. If unavailable, enter the mission manually. Mission help runs only the approved trained routine, with a capped number of taps; it can read matching visible mission progress, but cannot independently verify server rewards. Grown-ups can also use Mission setup to select a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan compares up to eight learned ready appearances at the current zoom and ranks candidates. Review every candidate before saving. The mission reader can associate a written objective such as Harvest 6 Corn with a unique matching progress counter to its right. Icon-only tasks and missing or ambiguous progress still require manual review. Read screen distinguishes visible order, kitchen, fishing, store and event panels and reports readable stock/count fields without making purchases, delivering items or claiming rewards. Known non-mission panels are excluded from mission recognition. In Kitchen or Helicopter Order panels, Teach icon saves a small locally labelled example. Read screen reports possible named shortages for matching icons above counters. Teach examples on that same panel type and zoom, review the result, and clear mistaken labels with Clear icons. This feature does not tap game controls or submit orders. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
             else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else if(i==7)manageReminders();else if(i==8)chooseMissionHelp();else chooseCoinJob();
         }).show();});root.addView(tools);
         web = new WebView(this);
@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
     private void refreshFamily(){
         boolean advanced=FamilyAccess.advanced();lastAdvanced=advanced;
         if(grownUpButton==null)return;
-        grownUpButton.setText(advanced?"Lock grown-up settings":"Grown-up settings");
+        grownUpButton.setText(advanced?"Lock Settings":"Settings");
         int visibility=advanced?android.view.View.VISIBLE:android.view.View.GONE;
         for(android.view.View v:new android.view.View[]{setupInfo,permissionStatus,settingsButton,approveButton,namesButton,toolsButton})if(v!=null)v.setVisibility(visibility);
         if(web!=null)web.evaluateJavascript("if(typeof setFamilyView==='function')setFamilyView("+(!advanced)+")",null);
@@ -97,14 +97,14 @@ public class MainActivity extends Activity {
         first.setHint("Six-digit PIN");second.setHint("Repeat PIN");
         for(EditText e:new EditText[]{first,second}){e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});}
         fields.addView(first);if(create)fields.addView(second);
-        new android.app.AlertDialog.Builder(this).setTitle(create?"Grown-ups: set up a PIN":"Grown-up settings")
+        new android.app.AlertDialog.Builder(this).setTitle(create?"Set up a Settings PIN":"Settings")
           .setMessage(create?"An adult should choose a private PIN. The helper cannot verify age. This local lock is not device parental control.":"Enter the PIN to unlock advanced tools for ten minutes.")
           .setView(fields).setNegativeButton("Cancel",null).setPositiveButton(create?"Set PIN":"Unlock",(d,w)->{
             try{
                 String pin=first.getText().toString();
                 if(create&&!pin.equals(second.getText().toString())){note("PINs do not match.");return;}
                 boolean ok=create?FamilyAccess.create(this,pin):FamilyAccess.unlock(this,pin);
-                if(ok){refreshFamily();note("Grown-up tools unlocked for ten minutes.");}else note("PIN incorrect or temporarily locked. Use six digits.");
+                if(ok){refreshFamily();note("Advanced tools unlocked for ten minutes.");}else note("PIN incorrect or temporarily locked. Use six digits.");
             }catch(Exception e){note("PIN could not be saved or checked.");}
           }).show();
     }
@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
         EditText cap=new EditText(this);cap.setHint("Maximum taps, 1–30");cap.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);cap.setText(String.valueOf(Math.min(10,job.optInt("batches",1))));fields.addView(cap);
         CheckBox confirm=new CheckBox(this);confirm.setText("I checked the exact item routine, ready products, current supplies and coin reserve. No purchase or sell controls are trained. I will supervise.");fields.addView(confirm);
         new android.app.AlertDialog.Builder(this).setTitle("Approve coin preparation").setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
-            if(!FamilyAccess.advanced()||!confirm.isChecked()){note("A grown-up must review the job first.");return;}
+            if(!FamilyAccess.advanced()||!confirm.isChecked()){note("Review the job in Settings first.");return;}
             try{
                 int limit=Integer.parseInt(cap.getText().toString());
                 MissionGoal goal=MissionGoal.of(action,item,0,limit);
@@ -182,13 +182,13 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.addView(fields);
         new android.app.AlertDialog.Builder(this).setTitle("Approve mission help").setView(scroll)
           .setNegativeButton("Cancel",null).setPositiveButton("Approve",(d,w)->{
-            if(!FamilyAccess.advanced()||!confirm.isChecked()){note("A grown-up must review and confirm the routine.");return;}
+            if(!FamilyAccess.advanced()||!confirm.isChecked()){note("Review and confirm the routine in Settings.");return;}
             try{
                 MissionGoal goal=MissionGoal.of(actions[action.getSelectedItemPosition()],item.getText().toString(),Integer.parseInt(done.getText().toString()),Integer.parseInt(total.getText().toString()));
                 if(goal==null){note("Enter a supported unfinished mission with valid progress.");return;}
                 Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
                 if(game==null){note("Family Farm Seaside is not installed.");return;}
-                if(!FamilyAccess.approveMission(goal,farm.getSelectedItemPosition(),navigation.isChecked())){note("Unlock grown-up settings again.");return;}
+                if(!FamilyAccess.approveMission(goal,farm.getSelectedItemPosition(),navigation.isChecked())){note("Unlock Settings again.");return;}
                 refreshFamily();note("Open the approved mission or trained farm view, then Help my mission.");startActivity(game);
             }catch(NumberFormatException e){note("Enter the progress and total shown in the game.");}
           }).show();
@@ -201,12 +201,14 @@ public class MainActivity extends Activity {
         Spinner farm=new Spinner(this);farm.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Seaside","Island","Cloud"}));fields.addView(farm);
         CheckBox plant=new CheckBox(this),feed=new CheckBox(this),restock=new CheckBox(this);
         plant.setText("Plant saved crops");feed.setText("Feed animals");restock.setText("Restock machines");CheckBox all=new CheckBox(this);all.setText("All trained farm jobs (already-stocked only)");fields.addView(all);fields.addView(plant);fields.addView(feed);fields.addView(restock);all.setOnCheckedChangeListener((button,checked)->{plant.setChecked(checked);feed.setChecked(checked);restock.setChecked(checked);});
-        new android.app.AlertDialog.Builder(this).setTitle("Approve one farm session")
+        CheckBox quick=new CheckBox(this);quick.setText("Remember Auto farm for harvest and collection only");quick.setChecked(FamilyAccess.quickConfigured(this));fields.addView(quick);
+        new android.app.AlertDialog.Builder(this).setTitle("Farm setup")
           .setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
             Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if(game==null){note("Family Farm Seaside is not installed.");return;}
             int mask=(plant.isChecked()?1:0)|(feed.isChecked()?2:0)|(restock.isChecked()?4:0);
-            if(!FamilyAccess.approveHelp(mask,farm.getSelectedItemPosition())){note("Unlock grown-up settings again.");return;}
+            if(!FamilyAccess.configureQuick(this,farm.getSelectedItemPosition(),quick.isChecked())){note("Train Harvest or Collect and two farm landmarks first, or turn off Remember Auto farm.");return;}
+            if(!FamilyAccess.approveHelp(mask,farm.getSelectedItemPosition())){note("Unlock Settings again.");return;}
             refreshFamily();startActivity(game);
           }).show();
     }
@@ -343,7 +345,7 @@ public class MainActivity extends Activity {
                 try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(pendingBackup.getBytes(java.nio.charset.StandardCharsets.UTF_8));note("Helper backup saved.");}catch(Exception e){note("Backup could not be saved.");}
             }pendingBackup=null;return;
         }
-        if(code==44){if(!FamilyAccess.advanced()){note("Unlock grown-up settings to restore.");return;}if(result==RESULT_OK&&data!=null&&data.getData()!=null)restoreBackup(data.getData());return;}
+        if(code==44){if(!FamilyAccess.advanced()){note("Unlock Settings to restore.");return;}if(result==RESULT_OK&&data!=null&&data.getData()!=null)restoreBackup(data.getData());return;}
         if(code!=42||result!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri destination=data.getData();
         Toast.makeText(this,"Exporting APK files…",Toast.LENGTH_LONG).show();

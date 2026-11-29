@@ -36,6 +36,50 @@ final class FamilyAccess {
     static boolean missionNavigation(){return helpReady()&&approvedNavigation;}
     static boolean approveMission(MissionGoal goal,int profile,boolean navigation){if(goal==null||!approveHelp(0,profile))return false;approvedMission=goal;approvedNavigation=navigation;return true;}
     static boolean approveHelp(int production,int profile){if(!advanced()||profile<0||profile>2)return false;advancedUntil=0;approvedProduction=production&7;approvedProfile=profile;approvedMission=null;approvedNavigation=false;approvedCoin=false;helpUntil=SystemClock.elapsedRealtime()+120000;return true;}
+    // Reusable permission is limited to Harvest and Collect on the unchanged saved layout.
+    // It never authorises production, navigation, selling, claiming, or purchases.
+    private static String quickSignature(Context c,int profile){
+        if(profile<0||profile>2)return "";
+        String prefix=profile==0?"":profile==1?"Island_":"Cloud_";
+        SharedPreferences p=c.getSharedPreferences("farm-routines-v1",Context.MODE_PRIVATE);
+        try{
+            String points=p.getString(prefix+"points","[]"),visuals=p.getString(prefix+"visuals","{}"),anchors=p.getString(prefix+"autoAnchors","[]");
+            int rotation=p.getInt(prefix+"rotation",-1),width=p.getInt(prefix+"width",-1),height=p.getInt(prefix+"height",-1);
+            org.json.JSONArray rows=new org.json.JSONArray(points);
+            if(rotation<0||width<=0||height<=0||new org.json.JSONArray(anchors).length()!=2||rows.length()<3)return "";
+            org.json.JSONObject samples=new org.json.JSONObject(visuals);
+            boolean learned=false;
+            for(int action:new int[]{0,2}){
+                org.json.JSONArray spots=rows.getJSONArray(action);
+                for(int i=0;i<spots.length();i++){
+                    org.json.JSONArray q=spots.getJSONArray(i);
+                    String key=action+":"+Math.round((float)q.getDouble(0))+":"+Math.round((float)q.getDouble(1));
+                    org.json.JSONArray sample=samples.optJSONArray(key);
+                    if(sample!=null&&sample.length()==64)learned=true;
+                }
+            }
+            if(!learned)return "";
+            String input=profile+"|"+rotation+"|"+width+"|"+height+"|"+points+"|"+visuals+"|"+anchors;
+            return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8)),Base64.NO_WRAP);
+        }catch(Exception e){return "";}
+    }
+    static boolean quickConfigured(Context c){return prefs(c).contains("quickFarmSignature");}
+    static boolean configureQuick(Context c,int profile,boolean enable){
+        if(!advanced())return false;
+        if(!enable)return prefs(c).edit().remove("quickFarmSignature").remove("quickFarmProfile").commit();
+        String signature=quickSignature(c,profile);
+        if(signature.isEmpty())return false;
+        return prefs(c).edit().putString("quickFarmSignature",signature).putInt("quickFarmProfile",profile).commit();
+    }
+    static boolean openQuickHelp(Context c){
+        if(advanced()||helpReady())return false;
+        int profile=prefs(c).getInt("quickFarmProfile",-1);
+        String expected=prefs(c).getString("quickFarmSignature","");
+        if(expected.isEmpty()||!expected.equals(quickSignature(c,profile)))return false;
+        approvedProduction=0;approvedProfile=profile;approvedMission=null;approvedNavigation=false;approvedCoin=false;
+        helpUntil=SystemClock.elapsedRealtime()+120000;
+        return true;
+    }
     private static byte[] derive(char[] pin,byte[] salt)throws Exception{
         PBEKeySpec spec=new PBEKeySpec(pin,salt,60000,256);
         try{return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();}
