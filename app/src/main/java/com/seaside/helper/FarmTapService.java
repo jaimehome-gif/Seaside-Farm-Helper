@@ -330,17 +330,22 @@ public class FarmTapService extends AccessibilityService {
     private void startFamilyHelp(){
         if(running||capturing||recorder!=null)return;
         if(!FamilyAccess.helpReady()){halt("Ask a grown-up to approve farm help first.");return;}
+        int approved=FamilyAccess.profile();
+        if(approved<0||approved>=profiles.length){halt("Ask a grown-up to choose the farm.");return;}
+        if(profile!=approved){stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
         if(!inGame()||!geometryMatches()||Build.VERSION.SDK_INT<30||dialogWarning()||autoAnchors.size()!=2){halt("Ask a grown-up to check the farm setup.");return;}
         ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
-        for(int a:new int[]{0,2})for(PointF q:actionPoints.get(a)){
+        int mask=FamilyAccess.production();
+        ArrayList<Integer> enabled=new ArrayList<>();enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);
+        for(int a:enabled)for(PointF q:actionPoints.get(a)){
             int[] sample=learned.get(visualKey(a,q));if(!usefulSample(sample)||overlapsPanel(q,dp(26)))continue;
             boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-q.x,anchor.y-q.y)<dp(65))near=true;
-            for(PointF old:seq)if(Math.hypot(old.x-q.x,old.y-q.y)<dp(12))near=true;
-            if(!near&&seq.size()<30){seq.add(new PointF(q.x,q.y));samples.add(sample.clone());actions.add(a);}
+            for(int i=0;i<seq.size();i++)if(actions.get(i)==a&&Math.hypot(seq.get(i).x-q.x,seq.get(i).y-q.y)<dp(12))near=true;
+            if(!near&&seq.size()<50){seq.add(new PointF(q.x,q.y));samples.add(sample.clone());actions.add(a);}
         }
         if(seq.isEmpty()){halt("No learned farm jobs. Ask a grown-up.");return;}
         stop();final int preview=generation;
-        safetyMessage="Looking for ready crops and products…";updateStatus();
+        safetyMessage="Checking your farm jobs…";updateStatus();
         capture(b->{
             if(preview!=generation||!inGame()||!geometryMatches())return;
             if(dialogWarning()||!autoSceneMatches(b)){halt("Farm view changed. Ask a grown-up.");return;}
@@ -349,7 +354,7 @@ public class FarmTapService extends AccessibilityService {
             if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
             stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
             runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
-            runName="Family help";running=true;editing=false;index=0;completed=0;rounds=1;autoDeadline=SystemClock.elapsedRealtime()+120000;
+            runName="Family help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
@@ -393,7 +398,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
-        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping your farm… "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?"Ready! Tap Help my farm.":"Ask a grown-up to set up farm help.");return;}
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?"Ready! Tap Help my farm.":"Ask a grown-up to set up farm help.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
@@ -773,7 +778,7 @@ public class FarmTapService extends AccessibilityService {
                 if(actual==null){halt("Auto stopped: target verification unavailable");return;}
                 if(!visualMatch(runVisuals.get(index),actual))autoChanged++;else {
                     autoUnconfirmed++;
-                    if(productionAction(autoActions.get(index))){autoHits++;halt("Production action unconfirmed. Check stock or the game screen before restarting.");return;}
+                    if(productionAction(autoActions.get(index))){autoHits++;halt(familyRun?"Ask a grown-up to check the farm stock.":"Production action unconfirmed. Check stock or the game screen before restarting.");return;}
                 }
                 advanceAuto(run,true);
             });
