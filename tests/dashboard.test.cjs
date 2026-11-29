@@ -20,6 +20,12 @@ const tests=`
  assert.equal(claimRank({area:'Blueprint daily',day:'2026-11-28',status:'ready'},'2026-11-29'),1);
  assert.equal(claimRank({area:'Cloud main',day:'2026-11-28',status:'ready'},'2026-11-29'),0);
  assert.equal(claimRank({area:'Cloud main',day:'2026-11-28',status:'claimed'},'2026-11-29'),3);
+ const cycle=cycleBudget33({stock:30,reserve:6,input:4,goal:20,yield:2,machines:2,minutes:10});
+ assert.deepEqual(cycle,{batches:6,needed:10,shortage:16,output:12,minutes:30,firstWave:2,stockAfter:6});
+ const low=cycleBudget33({stock:2,reserve:5,input:2,goal:4,yield:1,machines:2,minutes:10});
+ assert.equal(low.batches,0);assert.equal(low.shortage,11);assert.equal(low.minutes,0);
+ const surplusCycle=cycleBudget33({stock:100,reserve:10,input:2,goal:5,yield:2,machines:4,minutes:10});
+ assert.equal(surplusCycle.batches,3);assert.equal(surplusCycle.output,6);assert.equal(surplusCycle.minutes,10);
  `;
 new Function('document','localStorage','window','setInterval','setTimeout','Event','assert',js+'\n'+tests)(document,localStorage,{},()=>0,()=>0,class{constructor(type){this.type=type;}},assert);
-console.log('Dashboard startup and 13 regression assertions passed (simulated DOM).');
+console.log('Dashboard startup and 20 regression assertions passed (simulated DOM).');
