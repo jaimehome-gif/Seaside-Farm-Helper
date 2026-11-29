@@ -66,7 +66,7 @@ public class FarmTapService extends AccessibilityService {
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             screenOn = Intent.ACTION_SCREEN_ON.equals(i.getAction());
-            if(!screenOn){stop();removeRecorder();hidePanel();}else refresh();
+            if(!screenOn){FamilyAccess.lock();stop();removeRecorder();hidePanel();}else refresh();
         }
     };
     @Override protected void onServiceConnected(){
@@ -239,6 +239,7 @@ public class FarmTapService extends AccessibilityService {
         };
         recorder=picker;
         picker.setOnTouchListener((v,e)->{
+            if(!FamilyAccess.advanced()){stop();removeRecorder();showPanel();return true;}
             if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){removeRecorder();showPanel();return true;}
             if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
             float x=e.getRawX(),y=e.getRawY();
@@ -321,7 +322,7 @@ public class FarmTapService extends AccessibilityService {
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);status.setMaxWidth(dp(300));status.setMaxLines(3);panel.addView(status);
         LinearLayout buttons=new LinearLayout(this);
         Button help=btn("Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
-        Button stop=btn("STOP",()->{halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
+        Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
@@ -430,6 +431,7 @@ public class FarmTapService extends AccessibilityService {
         };
         recorder=picker;
         picker.setOnTouchListener((v,e)->{
+            if(!FamilyAccess.advanced()){stop();removeRecorder();showPanel();return true;}
             if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){removeRecorder();showPanel();return true;}
             if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
             float x=e.getRawX(),y=e.getRawY();
@@ -506,6 +508,7 @@ public class FarmTapService extends AccessibilityService {
             }
         };
         recorder=picker;picker.setOnTouchListener((v,e)->{
+            if(!FamilyAccess.advanced()){stop();removeRecorder();showPanel();return true;}
             if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){removeRecorder();showPanel();return true;}
             if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
             float x=e.getRawX(),y=e.getRawY();
@@ -635,6 +638,7 @@ public class FarmTapService extends AccessibilityService {
         TextView v=new TextView(this);v.setText("Set up "+actionName(selectedAction)+": tap a safe farm spot.\nTap this top instruction area to cancel.");v.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);v.setTextSize(16);v.setTextColor(Color.WHITE);v.setBackgroundColor(0x33224433);
         recorder=v;
         v.setOnTouchListener((view,event)->{
+            if(!FamilyAccess.advanced()){stop();removeRecorder();showPanel();return true;}
             if(event.getAction()==MotionEvent.ACTION_CANCEL){removeRecorder();showPanel();return true;}
             if(event.getAction()==MotionEvent.ACTION_UP){
                 float x=event.getRawX(),y=event.getRawY();
@@ -670,6 +674,7 @@ public class FarmTapService extends AccessibilityService {
         TextView v=new TextView(this);v.setText("Record one swipe in a safe farm area.\nDo not start or end on buttons.");v.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);v.setTextSize(16);v.setTextColor(Color.WHITE);v.setBackgroundColor(0x33224433);
         recorder=v;ArrayList<PointF> trace=new ArrayList<>();
         v.setOnTouchListener((view,event)->{
+            if(!FamilyAccess.advanced()){stop();removeRecorder();showPanel();return true;}
             int a=event.getActionMasked();float x=event.getRawX(),y=event.getRawY();
             if(a==MotionEvent.ACTION_DOWN){trace.clear();if(y>minY&&x>=0&&x<d.x&&y<d.y)trace.add(new PointF(x,y));return true;}
             if(a==MotionEvent.ACTION_MOVE&&!trace.isEmpty()&&trace.size()<79){PointF q=trace.get(trace.size()-1);if(Math.hypot(q.x-x,q.y-y)>=dp(6))trace.add(new PointF(x,y));return true;}
