@@ -150,7 +150,7 @@ public class FarmTapService extends AccessibilityService {
         return warning;
     }
     private int[] visualSample(Bitmap bmp,PointF point){
-        Point d=dimensions();if(bmp.getWidth()!=d.x||bmp.getHeight()!=d.y)return null;return sampleAt(bmp,Math.round(point.x),Math.round(point.y),dp(24));
+        Point d=dimensions();if(bmp==null||bmp.getWidth()!=d.x||bmp.getHeight()!=d.y)return null;return sampleAt(bmp,Math.round(point.x),Math.round(point.y),dp(24));
     }
     private static int[] sampleAt(Bitmap bmp,int x,int y,int radius){
         int width=bmp.getWidth(),height=bmp.getHeight();
@@ -403,14 +403,23 @@ public class FarmTapService extends AccessibilityService {
     private void checkMissionProgress(){
         if(running||capturing||readingText||recorder!=null)return;
         if(lastMission==null){halt("No mission run to check yet.");return;}
-        final MissionGoal expected=lastMission;stop();safetyMessage="Reading mission progress…";updateStatus();
+        final MissionGoal expected=lastMission;stop();final int token=generation;
+        safetyMessage="Reading mission progress…";updateStatus();
         readScreenText(rows->{
-            if(rows==null){halt("Could not read progress. Check the mission in game.");return;}
-            MissionGoal match=null;
-            for(MissionGoal g:rows)if(expected.sameGoal(g)){if(match!=null&&match.done!=g.done){halt("Conflicting progress readings. Check in game.");return;}match=g;}
-            if(match==null||match.done<expected.done){halt("Mission progress not confirmed. Open its mission screen.");return;}
-            if(match.done==match.total)halt("Screen reads "+match.done+"/"+match.total+" — check your reward in game.");
-            else halt("Screen reads "+match.done+"/"+match.total+" "+match.item+". "+match.remaining()+" left.");
+            if(token!=generation)return;
+            MissionGoal first=MissionGoal.matchingProgress(expected,rows);
+            if(first==null){halt("Mission progress not confirmed. Open its mission screen.");return;}
+            main.postDelayed(()->{
+                if(token!=generation||!inGame())return;
+                readScreenText(secondRows->{
+                    if(token!=generation)return;
+                    MissionGoal second=MissionGoal.matchingProgress(expected,secondRows);
+                    if(!MissionGoal.agree(first,second)){halt("Progress readings differ. Check in game.");return;}
+                    lastMission=second;
+                    if(second.remaining()==0)halt("Screen reads "+second.done+"/"+second.total+" — check your reward in game.");
+                    else halt("Screen reads "+second.done+"/"+second.total+" "+second.item+". "+second.remaining()+" left.");
+                });
+            },1200);
         });
     }
     private void readMissions(){
@@ -478,12 +487,6 @@ public class FarmTapService extends AccessibilityService {
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
-    private MissionGoal matchingProgress(MissionGoal expected,ArrayList<MissionGoal> rows){
-        if(rows==null)return null;
-        MissionGoal match=null;
-        for(MissionGoal g:rows)if(expected.sameGoal(g)){if(match!=null&&match.done!=g.done)return null;match=g;}
-        return match!=null&&match.done>=expected.done?match:null;
-    }
     private void navigateToFarm(MissionGoal expected){
         if(!FamilyAccess.helpReady()||!FamilyAccess.missionNavigation()||actionPoints.get(14).size()!=1){halt("Open the trained farm view first.");return;}
         PointF target=actionPoints.get(14).get(0);
@@ -495,7 +498,7 @@ public class FarmTapService extends AccessibilityService {
             if(token!=generation||!FamilyAccess.helpReady()||!inGame()||dialogWarning())return;
             readScreenText(rows->{
                 if(token!=generation||!FamilyAccess.helpReady())return;
-                MissionGoal actual=matchingProgress(expected,rows);
+                MissionGoal actual=MissionGoal.matchingProgress(expected,rows);
                 if(actual==null){halt("Mission text does not match approval. No navigation.");return;}
                 if(actual.remaining()==0){FamilyAccess.consumeHelp();halt("Mission already reads complete. Check your reward.");return;}
                 main.postDelayed(()->{
