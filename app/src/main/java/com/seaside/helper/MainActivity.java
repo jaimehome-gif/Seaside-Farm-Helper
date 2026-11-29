@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.5");
+        title.setText("My Farm Helper 3.6");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
             else startActivity(game);
         }); root.addView(launch);
         grownUpButton=new Button(this);grownUpButton.setText("Grown-up settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
-        approveButton=new Button(this);approveButton.setText("Approve one farm help");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
+        approveButton=new Button(this);approveButton.setText("Approve farm session");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
         Button names=new Button(this);namesButton=names;names.setText("Name custom routines");
         names.setOnClickListener(v->{if(!FamilyAccess.advanced())return;
             android.content.SharedPreferences prefs=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         Button tools=new Button(this);toolsButton=tools;tools.setText("Farm tools · reminders · backup");
         tools.setOnClickListener(v->{if(!FamilyAccess.advanced())return;new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders"},(d,i)->{
             if(!FamilyAccess.advanced())return;
-            if(i==0new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Unlock Grown-up settings first. Open the game, then Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. Grown-ups can use Mission setup to select a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan searches for similar targets at the current zoom. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Unlock Grown-up settings first. Open the game, then Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. Grown-ups can use Mission setup to select a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan searches for similar targets at the current zoom. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
             else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else manageReminders();
         }).show();});root.addView(tools);
         web = new WebView(this);
@@ -111,12 +111,17 @@ public class MainActivity extends Activity {
     private void approveFamilyHelp(){
         if(!FamilyAccess.advanced())return;
         if(!tapServiceEnabled()){note("Enable tap controls and train the farm first.");return;}
-        new android.app.AlertDialog.Builder(this).setTitle("Approve one supervised farm visit?")
-          .setMessage("Check that Harvest and Collect targets and two background landmarks have been trained. The child can start one short pass. Stay nearby: some game-drawn spending dialogs cannot be detected. No production or mission taps in family mode. Use Android or Play Store purchase controls separately.")
-          .setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
+        TextView text=new TextView(this);text.setText("Choose the farm and trained, already-stocked jobs. Harvest and Collect are always included. Stay nearby; visual checks cannot guarantee purchase or reward detection.");fields.addView(text);
+        Spinner farm=new Spinner(this);farm.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Seaside","Island","Cloud"}));fields.addView(farm);
+        CheckBox plant=new CheckBox(this),feed=new CheckBox(this),restock=new CheckBox(this);
+        plant.setText("Plant saved crops");feed.setText("Feed animals");restock.setText("Restock machines");fields.addView(plant);fields.addView(feed);fields.addView(restock);
+        new android.app.AlertDialog.Builder(this).setTitle("Approve one farm session")
+          .setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
             Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if(game==null){note("Family Farm Seaside is not installed.");return;}
-            if(!FamilyAccess.approveHelp()){note("Unlock grown-up settings again.");return;}
+            int mask=(plant.isChecked()?1:0)|(feed.isChecked()?2:0)|(restock.isChecked()?4:0);
+            if(!FamilyAccess.approveHelp(mask,farm.getSelectedItemPosition())){note("Unlock grown-up settings again.");return;}
             refreshFamily();startActivity(game);
           }).show();
     }
@@ -210,7 +215,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.5 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.6 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
