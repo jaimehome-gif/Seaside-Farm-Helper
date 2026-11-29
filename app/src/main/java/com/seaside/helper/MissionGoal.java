@@ -16,7 +16,7 @@ final class MissionGoal {
     static boolean supported(int action){return action==0||action==2||action==1||action==3||action==11;}
     static String verb(int action){switch(action){case 0:return "Harvest";case 2:return "Collect";case 1:return "Plant";case 3:return "Feed";case 11:return "Restock";default:return "";}}
     static MissionGoal of(int action,String item,int done,int total){MissionGoal g=checked(action,item,done,total);return g!=null&&g.remaining()>0?g:null;}
-    private static MissionGoal checked(int action,String item,int done,int total){
+    static MissionGoal checked(int action,String item,int done,int total){
         if(!supported(action)||item==null||done<0||total<1||done>total||total>1000000000)return null;
         item=item.trim();
         String lower=item.toLowerCase(Locale.ROOT);
