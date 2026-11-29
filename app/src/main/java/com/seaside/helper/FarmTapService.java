@@ -25,6 +25,7 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
     private boolean autoPass=false, familyRun=false, panelAdvanced=false;
     private MissionGoal runningMission,lastMission;
+    private ScreenContext lastScreen;
     private boolean readingText=false,missionReturn=false;
     private int textSerial=0;
     private com.google.mlkit.vision.text.TextRecognizer textReader;
@@ -335,7 +336,7 @@ public class FarmTapService extends AccessibilityService {
         Button help=btn(FamilyAccess.mission()!=null?"Help my mission":"Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
-        Button progress=btn("Check mission progress",this::checkMissionProgress);progress.setMinimumHeight(dp(44));panel.addView(progress);
+        LinearLayout checkRow=new LinearLayout(this);Button progress=btn("Check mission",this::checkMissionProgress);progress.setMinimumHeight(dp(44));checkRow.addView(progress);Button inspect=btn("Read screen",this::inspectScreen);inspect.setMinimumHeight(dp(44));checkRow.addView(inspect);panel.addView(checkRow);
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
@@ -374,7 +375,7 @@ public class FarmTapService extends AccessibilityService {
     private void readScreenText(java.util.function.Consumer<java.util.ArrayList<MissionGoal>> callback){
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){callback.accept(null);return;}
         final int token=generation,request=++textSerial;
-        readingText=true;
+        lastScreen=null;readingText=true;
         final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,15000);
         capture(b->{
@@ -400,6 +401,8 @@ public class FarmTapService extends AccessibilityService {
                             for(com.google.mlkit.vision.text.Text.Line line:block.getLines()){labels.add(line.getText());Rect box=line.getBoundingBox();if(box!=null&&lines.size()<251)lines.add(new MissionRows.Line(line.getText(),box.left,box.top,box.right,box.bottom));}
                             for(String label:labels){MissionGoal g=MissionGoal.readProgress(label);if(g!=null&&seen.add(g.key())&&result.size()<20)result.add(g);}
                         }
+                        lastScreen=ScreenContext.read(lines,picture.getWidth(),picture.getHeight());
+                        if(!lastScreen.mayReadMission()){callback.accept(new ArrayList<>());return;}
                         for(MissionGoal g:MissionRows.read(lines,picture.getWidth(),picture.getHeight()))if(seen.add(g.key())&&result.size()<20)result.add(g);
                         callback.accept(result);
                     }finally{picture.recycle();}
@@ -429,6 +432,15 @@ public class FarmTapService extends AccessibilityService {
             },1200);
         });
     }
+    private void inspectScreen(){
+        if(running||capturing||readingText||recorder!=null)return;
+        if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
+        stop();safetyMessage="Reading the current screen…";updateStatus();
+        readScreenText(rows->{
+            if(rows==null||lastScreen==null){halt("Could not read this screen. Ask a grown-up.");return;}
+            halt(lastScreen.summary());Toast.makeText(this,lastScreen.summary(),Toast.LENGTH_LONG).show();
+        });
+    }
     private void readMissions(){
         if(!FamilyAccess.advanced()||running||capturing||readingText||recorder!=null)return;
         stop();ArrayList<MissionGoal> found=new ArrayList<>();
@@ -451,6 +463,7 @@ public class FarmTapService extends AccessibilityService {
         safetyMessage="Reading mission text on screen…";updateStatus();
         readScreenText(rows->{
             if(!FamilyAccess.advanced())return;
+            if(lastScreen!=null&&!lastScreen.mayReadMission()){FamilyAccess.replaceDetected(new ArrayList<>());halt(lastScreen.summary());return;}
             if(rows!=null)for(MissionGoal g:rows)if(g.remaining()>0&&seen.add(g.key())&&found.size()<20)found.add(g);
             FamilyAccess.replaceDetected(found);
             safetyMessage=found.isEmpty()?"No readable mission requirement. Use manual mission help.":found.size()+" possible missions found. Review in Grown-up settings.";
@@ -559,6 +572,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout productionRow=new LinearLayout(this);productionButton=btn("Auto production: off",this::chooseProduction);productionRow.addView(productionButton);setup.addView(productionRow);
         LinearLayout missionRow=new LinearLayout(this);missionRow.addView(btn("Mission setup",()->{if(!running&&!capturing){stop();selectedAction=12;points=actionPoints.get(12);page=2;editing=true;smart=true;hidePanel();showPanel();}}));missionRow.addView(btn("Read missions",this::readMissions));setup.addView(missionRow);
         LinearLayout tagRow=new LinearLayout(this);tagRow.addView(btn("Label item",this::tagItem));tagRow.addView(btn("Check progress",this::checkMissionProgress));setup.addView(tagRow);
+        LinearLayout screenRow=new LinearLayout(this);screenRow.addView(btn("Read screen",this::inspectScreen));setup.addView(screenRow);
         panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(dp(295),Math.max(dp(100),dimensions().y/2))));
         }
         LinearLayout row3=new LinearLayout(this);
