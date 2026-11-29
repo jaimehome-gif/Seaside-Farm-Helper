@@ -30,6 +30,8 @@ public class FarmTapService extends AccessibilityService {
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
     private boolean freeRewardMode;
     private String readFailure="",captureFailure="",lastReadReport="";
+    private View hiddenReadPanel;
+    private void restoreReadPanel(){if(hiddenReadPanel!=null){hiddenReadPanel.setAlpha(1f);hiddenReadPanel=null;}}
     private String freeResourceReport="";
     private boolean semanticTreeComplete;
     private ArrayList<MissionRows.Line> semanticLines=new ArrayList<>();
@@ -370,16 +372,31 @@ public class FarmTapService extends AccessibilityService {
         p.gravity=gravity;return p;
     }
     private Button btn(String label,Runnable action){Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setMinHeight(0);b.setMinimumHeight(dp(40));b.setPadding(dp(4),0,dp(4),0);b.setOnClickListener(v->{if(panelAdvanced&&!FamilyAccess.advanced()){stop();removeRecorder();hidePanel();compact=true;showPanel();return;}action.run();});return b;}
+    private void familyButton(LinearLayout row,Button b){
+        b.setTextSize(11);b.setAllCaps(false);b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setMinimumWidth(0);b.setMinWidth(0);
+        b.setMinimumHeight(dp(40));
+        row.addView(b,new LinearLayout.LayoutParams(0,dp(42),1f));
+    }
     private void showFamilyPanel(){
-        panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(6),dp(5),dp(6),dp(5));panel.setBackgroundColor(Color.rgb(25,65,49));
-        status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);status.setMaxWidth(dp(300));status.setMaxLines(9);panel.addView(status);
+        panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(4),dp(3),dp(4),dp(3));panel.setBackgroundColor(Color.rgb(25,65,49));
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(11);status.setMaxLines(3);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setOnClickListener(v->{if(!safetyMessage.isEmpty())Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();});panel.addView(status);
         LinearLayout buttons=new LinearLayout(this);
-        Button help=btn(FamilyAccess.coinJob()?"Prepare coin job":FamilyAccess.mission()!=null?"Help my mission":"Farm everything",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
-        Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
-        buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
-        LinearLayout checkRow=new LinearLayout(this);Button progress=btn("Check mission",this::checkMissionProgress);progress.setMinimumHeight(dp(44));checkRow.addView(progress);Button inspect=btn("Read screen",this::inspectScreen);inspect.setMinimumHeight(dp(44));checkRow.addView(inspect);panel.addView(checkRow);
-        LinearLayout freeRow=new LinearLayout(this);Button free=btn("Free rewards",()->recogniseWithoutSetup(true));free.setMinimumHeight(dp(48));freeRow.addView(free);panel.addView(freeRow);
-        try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
+        Button help=btn(FamilyAccess.coinJob()?"Coin job":FamilyAccess.mission()!=null?"Mission help":"Farm all",this::startFamilyHelp);
+        familyButton(buttons,help);
+        Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});
+        stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);
+        familyButton(buttons,stop);panel.addView(buttons);
+        LinearLayout checkRow=new LinearLayout(this);
+        familyButton(checkRow,btn("Read screen",this::inspectScreen));
+        familyButton(checkRow,btn("Free rewards",()->recogniseWithoutSetup(true)));panel.addView(checkRow);
+        LinearLayout freeRow=new LinearLayout(this);
+        familyButton(freeRow,btn("Mission",this::checkMissionProgress));
+        familyButton(freeRow,btn("Move",()->{if(!running&&!semanticRun&&!capturing&&!readingText){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(freeRow);
+        int width=Math.min(dp(220),Math.max(dp(144),dimensions().x/3));
+        try{wm.addView(panel,params(width,-2,Gravity.CENTER_VERTICAL|(bottom?Gravity.LEFT:Gravity.RIGHT)));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
     private String itemSignature(int action){
@@ -418,11 +435,15 @@ public class FarmTapService extends AccessibilityService {
         readFailure="";lastReadReport="";
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){readFailure=Build.VERSION.SDK_INT<30?"Needs Android 11+":"Game window not available or another action is running";callback.accept(null);return;}
         final int token=generation,request=++textSerial;
-        final Rect overlay=new Rect();if(panel!=null){int[] p=new int[2];panel.getLocationOnScreen(p);overlay.set(p[0],p[1],p[0]+panel.getWidth(),p[1]+panel.getHeight());}
+        final Rect overlay=new Rect();
+        if(panel!=null){hiddenReadPanel=panel;panel.setAlpha(0f);}
         lastScreen=null;iconReport="";rewardReport="";nextReport="";freeResourceReport="";semanticTextSafe=false;semanticLines.clear();readingText=true;
-        final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;readFailure="Text recognition timed out";if(token==generation)callback.accept(null);}};
+        final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;readFailure="Text recognition timed out";restoreReadPanel();if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,15000);
-        capture(b->{
+        main.postDelayed(()->{
+            if(request!=textSerial||token!=generation){restoreReadPanel();return;}
+            capture(b->{
+            restoreReadPanel();
             if(request!=textSerial||token!=generation||!inGame()||b==null){if(request==textSerial){textWatchdog.removeCallbacks(timeout);readingText=false;readFailure=captureFailure.isEmpty()?"Game window changed during capture":captureFailure;if(token==generation)callback.accept(null);}return;}
             Bitmap owned;
             try{owned=b.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException e){owned=null;}
@@ -459,7 +480,8 @@ public class FarmTapService extends AccessibilityService {
                     }finally{picture.recycle();}
                   });
             }catch(RuntimeException ex){picture.recycle();textWatchdog.removeCallbacks(timeout);readingText=false;readFailure="Text recognition exception: "+ex.getClass().getSimpleName();if(token==generation)callback.accept(null);}
-        });
+            });
+        },350);
     }
     private void checkMissionProgress(){
         if(running||capturing||readingText||recorder!=null)return;
@@ -873,7 +895,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
-        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Farm everything."):FamilyAccess.quickConfigured(this)?"Tap Farm everything to help your farm.":"Tap Farm everything to find ready jobs.");return;}
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Farm all."):FamilyAccess.quickConfigured(this)?"Tap Farm everything to help your farm.":"Tap Farm everything to find ready jobs.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
@@ -890,7 +912,7 @@ public class FarmTapService extends AccessibilityService {
         }}
     }
     private void clearScan(){scanHits.clear();if(scanMarkers!=null){try{wm.removeView(scanMarkers);}catch(RuntimeException ignored){}scanMarkers=null;}}
-    private void hidePanel(){clearScan();if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;smartButton=null;autoRoundsButton=null;productionButton=null;java.util.Arrays.fill(actionButtons,null);}}
+    private void hidePanel(){restoreReadPanel();clearScan();if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;smartButton=null;autoRoundsButton=null;productionButton=null;java.util.Arrays.fill(actionButtons,null);}}
     private void removeRecorder(){if(recorder!=null){try{wm.removeView(recorder);}catch(RuntimeException ignored){}recorder=null;}}
     private void recordBatch(){
         if(running||capturing||!inGame()||dialogWarning())return;
@@ -1306,7 +1328,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){freeRewardMode=false;semanticRun=false;semanticAttempted.clear();if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;runningCoin=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){restoreReadPanel();freeRewardMode=false;semanticRun=false;semanticAttempted.clear();if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;runningCoin=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();if(textReader!=null){textReader.close();textReader=null;}removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}

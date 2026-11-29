@@ -48,6 +48,8 @@ public final class AutonomousJobTest {
         check(AutonomousJob.priority("Plant wheat from stock free",null,Arrays.asList(MissionGoal.of(1,"wheat",0,5)))==-2);
         check(AutonomousJob.priority("Collect ready milk","Harvest ready wheat",null)==0);
         check(AutonomousJob.priority("Open missions",null,null)>AutonomousJob.priority("Collect ready milk",null,null));
-        System.out.println("38 autonomous job assertions passed");
+        check(!safe("12 chests will show each day","8/12"));
+        check(!AutonomousJob.allowed("Claim free 1 RC",screen("12 chests will show each day"),true));
+        System.out.println("40 autonomous job assertions passed");
     }
 }

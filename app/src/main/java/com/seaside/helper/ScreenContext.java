@@ -5,7 +5,7 @@ import java.util.regex.*;
 
 /** Classifies visible English panel text. Never authorizes taps or spending. */
 final class ScreenContext {
-    enum Kind {UNKNOWN,MISSION,DAILY_QUEST,PASS,ORDER,HELICOPTER,TRADE,KITCHEN,SHOP,FISHING,MARINE,ARCHIVE,FOUNTAIN,REWARDS}
+    enum Kind {UNKNOWN,MISSION,DAILY_QUEST,PASS,ORDER,HELICOPTER,TRADE,KITCHEN,SHOP,FISHING,MARINE,ARCHIVE,FOUNTAIN,REWARDS,CHESTS}
     final Kind kind;
     final int counters,shortages,complete;
     private ScreenContext(Kind k,int n,int s,int c){kind=k;counters=n;shortages=s;complete=c;}
@@ -16,7 +16,8 @@ final class ScreenContext {
             labels.add(t);lines.add(t);
         }
         Kind k=Kind.UNKNOWN;
-        if(labels.contains("marine factory"))k=Kind.MARINE;
+        if(lines.stream().anyMatch(t->t.matches("^[0-9]{1,3} chests will show each day[.!]?$")))k=Kind.CHESTS;
+        else if(labels.contains("marine factory"))k=Kind.MARINE;
         else if(labels.contains("fountain of plenty"))k=Kind.FOUNTAIN;
         else if(labels.contains("helicopter order")||labels.contains("helicopter orders"))k=Kind.HELICOPTER;
         else if(labels.contains("refresh all orders!")||labels.contains("daily orders")||labels.contains("order board"))k=Kind.ORDER;
@@ -42,6 +43,7 @@ final class ScreenContext {
         switch(kind){
             case ORDER:case HELICOPTER:case TRADE:case KITCHEN:
                 return kindName()+": "+counters+" readable stock/count fields; "+shortages+" below requirement. Review item icons in game. No delivery, trade or cooking started.";
+            case CHESTS:return "Daily chest event detected. Chest icons need visual recognition; no reward assumed or tapped.";
             case DAILY_QUEST:case PASS:return kindName()+": picture-based tasks need item identification. No taps.";
             case SHOP:case MARINE:case FOUNTAIN:return kindName()+": resource or purchase controls may be present. No taps.";
             case FISHING:return "Fishing screen: catch and capacity counters are not farming mission progress.";

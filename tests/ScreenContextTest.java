@@ -28,6 +28,8 @@ public final class ScreenContextTest {
         check(read("Harvest Wheat 2/6").kind==ScreenContext.Kind.MISSION,"ordinary mission");
         check(read("0/6").kind==ScreenContext.Kind.UNKNOWN&&read("0/6").counters==0,"bare count ambiguous");
         check(!read("Helicopter Order","Harvest Wheat 2/6").mayReadMission(),"known context overrides false mission");
-        System.out.println("18 screen-context assertions passed (synthetic OCR labels).");
+        check(read("12 chests will show each day","8/12","7").kind==ScreenContext.Kind.CHESTS,"daily chest screenshot wording");
+        check(!read("12 chests will show each day","Harvest Wheat 2/6").mayReadMission(),"chest panel not mission");
+        System.out.println("20 screen-context assertions passed (synthetic OCR labels).");
     }
 }

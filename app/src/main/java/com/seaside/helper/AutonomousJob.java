@@ -37,7 +37,7 @@ final class AutonomousJob {
     }
     static boolean safeScreen(ScreenContext screen,List<MissionRows.Line> lines,int w,int h){
         if(screen==null||lines==null||lines.isEmpty()||lines.size()>250)return false;
-        switch(screen.kind){case SHOP:case TRADE:case MARINE:case FOUNTAIN:case KITCHEN:case PASS:return false;default:break;}
+        switch(screen.kind){case SHOP:case TRADE:case MARINE:case FOUNTAIN:case KITCHEN:case PASS:case CHESTS:return false;default:break;}
         int readable=0;
         for(MissionRows.Line line:lines){
             if(line==null||!line.valid(w,h))continue;
