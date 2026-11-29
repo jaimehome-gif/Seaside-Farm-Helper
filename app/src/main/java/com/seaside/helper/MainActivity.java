@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.8");
+        title.setText("Seaside Farm Helper 2.9");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
         });root.addView(names);
         Button tools=new Button(this);tools.setText("Farm tools · reminders · backup");
         tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates"},(d,i)->{
-            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Record the safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart on checks learned spots before replay. Scan preview searches for similar targets at the current zoom and marks candidates without tapping. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Record the safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart on checks learned spots before replay. Scan preview searches for similar targets at the current zoom and marks candidates without tapping. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
             else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else updateDialog();
         }).show());root.addView(tools);
         web = new WebView(this);
@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
                     org.json.JSONObject profile=new org.json.JSONObject();
                     profile.put("points",new org.json.JSONArray(prefs.getString(prefix+"points","[]")));
                     for(String k:new String[]{"rotation","width","height"})profile.put(k,prefs.getInt(prefix+k,-1));
+                    profile.put("swipe",new org.json.JSONArray(prefs.getString(prefix+"swipe","[]"))).put("swipeDuration",prefs.getLong(prefix+"swipeDuration",450));
                     routines.put(prefix.isEmpty()?"Seaside":prefix.substring(0,prefix.length()-1),profile);
                 }
                 for(int i:new int[]{8,9})labels.put("slot"+i,names.getString("slot"+i,"Custom "+(i-7)));
@@ -143,9 +144,13 @@ public class MainActivity extends Activity {
                 for(int i=0;i<outer.length();i++){org.json.JSONArray a=outer.getJSONArray(i);if(a.length()>50)throw new IllegalArgumentException();
                     for(int j=0;j<a.length();j++){empty=false;org.json.JSONArray pt=a.getJSONArray(j);if(pt.length()!=2)throw new IllegalArgumentException();double x=pt.getDouble(0),y=pt.getDouble(1);if(!Double.isFinite(x)||!Double.isFinite(y)||x<0||y<0||x>=width||y>=height)throw new IllegalArgumentException();}
                 }
+                org.json.JSONArray swipe=p.optJSONArray("swipe");if(swipe==null)swipe=new org.json.JSONArray();
+                if(swipe.length()>80||swipe.length()==1)throw new IllegalArgumentException();
+                long duration=p.optLong("swipeDuration",450);if(duration<200||duration>2000)throw new IllegalArgumentException();
+                for(int j=0;j<swipe.length();j++){empty=false;org.json.JSONArray pt=swipe.getJSONArray(j);if(pt.length()!=2)throw new IllegalArgumentException();double x=pt.getDouble(0),y=pt.getDouble(1);if(!Double.isFinite(x)||!Double.isFinite(y)||x<0||y<0||x>=width||y>=height)throw new IllegalArgumentException();}
                 if(empty)continue;
                 if(rotation<0||rotation>3||width<1||height<1||width>10000||height>10000)throw new IllegalArgumentException();
-                edit.putString(prefix+"points",outer.toString()).putInt(prefix+"rotation",rotation).putInt(prefix+"width",width).putInt(prefix+"height",height);
+                edit.putString(prefix+"points",outer.toString()).putInt(prefix+"rotation",rotation).putInt(prefix+"width",width).putInt(prefix+"height",height).putString(prefix+"swipe",swipe.toString()).putLong(prefix+"swipeDuration",duration);
             }
             android.content.SharedPreferences.Editor names=getSharedPreferences("farm-custom-labels",MODE_PRIVATE).edit().clear();
             for(int i:new int[]{8,9}){String v=labels.optString("slot"+i,"Custom "+(i-7));if(v.length()>18)throw new IllegalArgumentException();names.putString("slot"+i,v);}
@@ -155,7 +160,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 2.8 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 2.9 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
