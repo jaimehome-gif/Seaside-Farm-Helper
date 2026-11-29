@@ -14,7 +14,7 @@ import java.util.ArrayList;
 public class FarmTapService extends AccessibilityService {
     public static final String GAME = "com.funplus.familyfarm";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards", "Restock", "Missions"};
+    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards", "Restock", "Missions", "Open missions"};
     private final ArrayList<ArrayList<PointF>> actionPoints = new ArrayList<>();
     private int selectedAction = 0;
     private ArrayList<PointF> points = new ArrayList<>();
@@ -25,7 +25,7 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
     private boolean autoPass=false, familyRun=false, panelAdvanced=false;
     private MissionGoal runningMission,lastMission;
-    private boolean readingText=false;
+    private boolean readingText=false,missionReturn=false;
     private int textSerial=0;
     private com.google.mlkit.vision.text.TextRecognizer textReader;
     private final Handler textWatchdog=new Handler(Looper.getMainLooper());
@@ -131,7 +131,7 @@ public class FarmTapService extends AccessibilityService {
         learned.clear();
         if(recordedRotation==-1)return;
         try{org.json.JSONObject o=new org.json.JSONObject(saved.getString(prefKey("visuals"),"{}"));
-            java.util.Iterator<String> it=o.keys();while(it.hasNext()&&learned.size()<650){String k=it.next();if(!k.matches("[0-9]+:[0-9]+:[0-9]+"))continue;org.json.JSONArray a=o.getJSONArray(k);if(a.length()!=64)continue;int[] v=new int[64];for(int i=0;i<64;i++)v[i]=a.getInt(i);learned.put(k,v);}
+            java.util.Iterator<String> it=o.keys();while(it.hasNext()&&learned.size()<700){String k=it.next();if(!k.matches("[0-9]+:[0-9]+:[0-9]+"))continue;org.json.JSONArray a=o.getJSONArray(k);if(a.length()!=64)continue;int[] v=new int[64];for(int i=0;i<64;i++)v[i]=a.getInt(i);learned.put(k,v);}
         }catch(Exception e){learned.clear();}
     }
     private void saveVisuals(){
@@ -449,7 +449,7 @@ public class FarmTapService extends AccessibilityService {
         if(profile!=approved){stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
         if(!inGame()||!geometryMatches()||Build.VERSION.SDK_INT<30||dialogWarning()||autoAnchors.size()!=2){halt("Ask a grown-up to check the farm setup.");return;}
         ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
-        final MissionGoal mission=FamilyAccess.mission();
+        final MissionGoal mission=FamilyAccess.mission();final boolean returnApproved=FamilyAccess.missionNavigation();
         int mask=FamilyAccess.production();
         ArrayList<Integer> enabled=new ArrayList<>();if(mission!=null){enabled.add(mission.action);}else{enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);}
         if(mission!=null&&!mission.itemKey().equals(trainedItem(mission.action))){halt("Ask a grown-up to label the learned routine for "+mission.item+".");return;}
@@ -470,7 +470,7 @@ public class FarmTapService extends AccessibilityService {
             if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
             stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
             runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
-            runningMission=mission;if(mission!=null)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
+            runningMission=mission;missionReturn=returnApproved;if(mission!=null)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
@@ -706,19 +706,45 @@ public class FarmTapService extends AccessibilityService {
     private void advanceAuto(int token,boolean sent){
         if(!running||generation!=token||!autoPass)return;
         if(sent){autoHits++;cycleHits++;}else autoSkips++;
-        if(runningMission!=null&&autoHits>=missionTapLimit){halt("Mission tap budget reached. Check actual mission progress in game.");return;}
+        if(runningMission!=null&&autoHits>=missionTapLimit){finishMission(token);return;}
         if(++index>=runPoints.size()){
             completed++;index=0;
-            if(completed>=rounds||cycleHits==0){halt(runningMission!=null?"Mission help finished. Check progress in the game.":familyRun?"Farm help finished. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
+            if(completed>=rounds||cycleHits==0){if(runningMission!=null){finishMission(token);return;}halt(familyRun?"Farm help finished. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
             cycleHits=0;updateStatus();main.postDelayed(()->step(token),15000);return;
         }
         updateStatus();main.postDelayed(()->step(token),Math.max(1200,delay));
+    }
+    private void finishMission(int token){
+        if(!running||generation!=token||runningMission==null)return;
+        if(!missionReturn||autoHits==0||actionPoints.get(13).size()!=1||SystemClock.elapsedRealtime()+4000>=autoDeadline){halt("Mission help finished. Open its mission screen to check progress.");return;}
+        PointF target=actionPoints.get(13).get(0);
+        int[] template=learned.get(visualKey(13,target));
+        if(!usefulSample(template)||overlapsPanel(target,dp(26))){halt("Open the mission screen yourself to check progress.");return;}
+        for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-target.x,anchor.y-target.y)<dp(65)){halt("Mission navigation overlaps a landmark. Open mission screen yourself.");return;}
+        for(PointF job:runPoints)if(Math.hypot(job.x-target.x,job.y-target.y)<dp(48)){halt("Mission navigation overlaps a farming job. Open mission screen yourself.");return;}
+        index=0;safetyMessage="Checking saved mission button…";if(status!=null)status.setText(safetyMessage);
+        capture(b->{
+            if(!running||generation!=token)return;
+            if(!inGame()||!geometryMatches()||dialogWarning()||SystemClock.elapsedRealtime()>=autoDeadline||!autoSceneMatches(b)||overlapsPanel(target,dp(26))||!visualMatch(template,visualSample(b,target))){halt("Mission button not confirmed. Open its screen yourself.");return;}
+            Path path=new Path();path.moveTo(target.x,target.y);
+            GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
+            boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
+                @Override public void onCompleted(GestureDescription g){
+                    if(!running||generation!=token)return;
+                    stop();final int after=generation;
+                    safetyMessage="Checking mission screen…";updateStatus();
+                    main.postDelayed(()->{if(after==generation&&inGame())checkMissionProgress();},1800);
+                }
+                @Override public void onCancelled(GestureDescription g){if(generation==token)halt("Mission navigation cancelled. Check progress yourself.");}
+            },main);
+            if(!sent)halt("Could not open mission screen.");
+        });
     }
     private void readyRun(){readyCheck(false);}
     private void readyFarm(){readyCheck(true);}
     private void readyCheck(boolean all){
         if(running||capturing||recorder!=null)return;
-        if(!all&&selectedAction==12){halt("For Missions use Run: every saved step must match in order");return;}
+        if(!all&&(selectedAction==12||selectedAction==13)){halt("For Missions use Run: every saved step must match in order");return;}
         if(!inGame()||!geometryMatches()||dialogWarning()){halt("Record and learn safe targets in the current farm first");return;}
         if(!smart){halt("Enable Smart mode to check ready targets");return;}
         final String key=all?"ready-farm":"ready",name=all?"Ready farm":"Ready run";
@@ -830,6 +856,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void start(){
         if(running||capturing)return;
+        if(selectedAction==13){halt("Open missions is a navigation-only routine. Use approved mission help.");return;}
         if(selectedAction==12){smart=true;pendingName=pendingKey.equals("action-12")?pendingName:"";}
         if(points.isEmpty()||!inGame()||!geometryMatches()){halt("Select and record a routine in its saved layout first");return;}
         ArrayList<int[]> templates=new ArrayList<>();for(PointF p:points)templates.add(learned.get(visualKey(p)));
@@ -920,7 +947,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();if(textReader!=null){textReader.close();textReader=null;}removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
