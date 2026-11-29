@@ -38,5 +38,14 @@ final class MissionGoal {
     String label(){return verb(action)+" "+item+" ("+done+"/"+total+")";}
     String itemKey(){return item.trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT);}
     boolean sameGoal(MissionGoal other){return other!=null&&action==other.action&&total==other.total&&itemKey().equals(other.itemKey());}
+    static MissionGoal matchingProgress(MissionGoal expected,java.util.List<MissionGoal> rows){
+        if(expected==null||rows==null)return null;
+        MissionGoal match=null;
+        for(MissionGoal g:rows)if(expected.sameGoal(g)){if(match!=null&&match.done!=g.done)return null;match=g;}
+        return match!=null&&match.done>=expected.done?match:null;
+    }
+    static boolean agree(MissionGoal first,MissionGoal second){
+        return first!=null&&first.sameGoal(second)&&first.done==second.done;
+    }
     String key(){return action+":"+item.toLowerCase(Locale.ROOT)+":"+done+":"+total;}
 }
