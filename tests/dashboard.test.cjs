@@ -29,8 +29,13 @@ const tests=`
  assert.equal(mp.deliver.length,2);assert.equal(mp.deliver[0].allocated,8);assert.equal(mp.deliver[1].allocated,2);assert.equal(mp.shortage.get('milk'),6);assert.equal(mp.produce[0].remaining,8);assert.equal(mp.balance.get('milk'),0);
  assert.equal(nextFriday34(ms),Date.UTC(2026,11,4));assert.equal(nextFriday34(Date.UTC(2026,11,4)),Date.UTC(2026,11,11));
  assert.deepEqual(droplets34(150,160),{next:200,reached:2});assert.deepEqual(droplets34(400,0),{next:null,reached:0});
+ assert.deepEqual(familyJobs35([base,{...base,name:'Done',done:8},{...base,name:'Expired',due:ms-1},{...base,name:'Sooner',due:ms+1}],ms).map(x=>x.name),['Sooner','A']);
+ assert.equal(familyJobs35(Array.from({length:9},(_,i)=>({...base,name:String(i)})),ms).length,5);
+ assert.equal(familyClaims35([{name:'stale',area:'Blueprint daily',status:'ready',day:'2026-11-28'},{name:'ready',area:'Cloud main',status:'ready',day:'2026-11-28'},{name:'claimed',area:'Cloud main',status:'claimed',day:'2026-11-29'}],'2026-11-29')[0].name,'ready');
+ assert.equal(familyClaims35([{area:'Blueprint daily',status:'ready',day:'2026-11-28'}],'2026-11-29').length,0);
+ assert.ok(typeof setFamilyView==='function');
  const surplusCycle=cycleBudget33({stock:100,reserve:10,input:2,goal:5,yield:2,machines:4,minutes:10});
  assert.equal(surplusCycle.batches,3);assert.equal(surplusCycle.output,6);assert.equal(surplusCycle.minutes,10);
  `;
 new Function('document','localStorage','window','setInterval','setTimeout','Event','assert',js+'\n'+tests)(document,localStorage,{},()=>0,()=>0,class{constructor(type){this.type=type;}},assert);
-console.log('Dashboard startup and 30 regression assertions passed (simulated DOM).');
+console.log('Dashboard startup and 35 regression assertions passed (simulated DOM).');
