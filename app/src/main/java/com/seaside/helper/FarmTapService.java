@@ -21,6 +21,12 @@ public class FarmTapService extends AccessibilityService {
     private final Button[] actionButtons = new Button[actionNames.length];
     private final ArrayList<PointF> runPoints = new ArrayList<>();
     private final ArrayList<int[]> runVisuals=new ArrayList<>();
+    private final ArrayList<PointF> autoAnchors=new ArrayList<>();
+    private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
+    private boolean autoPass=false;
+    private int autoHits,autoSkips,cycleHits,autoRounds=1;
+    private long autoDeadline;
+    private Button autoRoundsButton;
     private String pendingKey="";
     private boolean bottom=false;
     private final ArrayList<PointF> scanHits=new ArrayList<>();
@@ -64,7 +70,7 @@ public class FarmTapService extends AccessibilityService {
             points=actionPoints.get(0);
             saved=getSharedPreferences("farm-routines-v1",MODE_PRIVATE);
             loadRoutines();
-            loadVisuals();loadSwipe();
+            loadVisuals();loadSwipe();loadAutoAnchors();
         }
         screenOn=((PowerManager)getSystemService(POWER_SERVICE)).isInteractive();
         IntentFilter f=new IntentFilter(Intent.ACTION_SCREEN_OFF);f.addAction(Intent.ACTION_SCREEN_ON);
@@ -79,7 +85,7 @@ public class FarmTapService extends AccessibilityService {
         if(running||capturing)return;
         stop();safetyMessage="";saveRoutines();geometryNotice=false;resetUntil=0;profile=(profile+1)%profiles.length;
         for(ArrayList<PointF> a:actionPoints)a.clear();
-        selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();updateStatus();
+        selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();updateStatus();
     }
     private String actionName(int i){
         if(i<8||i>9)return actionNames[i];
@@ -285,7 +291,7 @@ public class FarmTapService extends AccessibilityService {
         if(panel==null&&recorder==null&&!capturing)showPanel();
         updateStatus();
     }
-    private void clearAll(){swipePath.clear();learned.clear();if(saved!=null)saved.edit().remove(prefKey("visuals")).remove(prefKey("swipe")).remove(prefKey("swipeDuration")).apply();for(ArrayList<PointF> a:actionPoints)a.clear();recordedRotation=-1;recordedWidth=-1;recordedHeight=-1;saveRoutines();}
+    private void clearAll(){autoAnchors.clear();autoAnchorSamples.clear();if(saved!=null)saved.edit().remove(prefKey("autoAnchors")).apply();swipePath.clear();learned.clear();if(saved!=null)saved.edit().remove(prefKey("visuals")).remove(prefKey("swipe")).remove(prefKey("swipeDuration")).apply();for(ArrayList<PointF> a:actionPoints)a.clear();recordedRotation=-1;recordedWidth=-1;recordedHeight=-1;saveRoutines();}
     private void chooseAction(int action){
         if(running||capturing)return;
         if(selectedAction!=action){stop();}safetyMessage="";selectedAction=action;points=actionPoints.get(action);
@@ -323,20 +329,23 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout scanRow=new LinearLayout(this);scanRow.addView(btn("Scan preview",this::scanFarm));scanRow.addView(btn("Review hits",this::reviewScan));setup.addView(scanRow);
         LinearLayout swipeRow=new LinearLayout(this);swipeRow.addView(btn("Record swipe",this::recordSwipe));swipeRow.addView(btn("Swipe",this::runSwipe));setup.addView(swipeRow);
         LinearLayout resetRow=new LinearLayout(this);resetRow.addView(btn("Reset layout",this::resetLayout));resetRow.addView(btn("Disable helper",()->{stop();disableSelf();}));setup.addView(resetRow);
+        LinearLayout autoRow=new LinearLayout(this);autoRow.addView(btn("Train Auto",this::trainAuto));autoRoundsButton=btn("Auto: 1 pass",()->{if(!running&&!capturing){stop();autoRounds=autoRounds==1?3:1;updateStatus();}});autoRow.addView(autoRoundsButton);setup.addView(autoRow);
         panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(dp(295),Math.max(dp(100),dimensions().y/2))));
         }
         LinearLayout row3=new LinearLayout(this);
         row3.addView(btn("Farm All",this::startAll));row3.addView(btn("Run",this::start));row3.addView(btn("STOP",()->{halt("Stopped by user");}));row3.addView(btn(compact?"Setup":"Compact",()->{if(!running&&!capturing){stop();compact=!compact;hidePanel();showPanel();}}));panel.addView(row3);
-        if(compact){LinearLayout move=new LinearLayout(this);move.addView(btn("Ready run",this::readyRun));move.addView(btn("Ready farm",this::readyFarm));panel.addView(move);LinearLayout move2=new LinearLayout(this);move2.addView(btn("Learn",this::learnView));move2.addView(btn("Scan",this::scanFarm));move2.addView(btn("Review",this::reviewScan));move2.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(move2);}
+        if(compact){LinearLayout move=new LinearLayout(this);move.addView(btn("AUTO",this::startAuto));move.addView(btn("Ready run",this::readyRun));move.addView(btn("Ready farm",this::readyFarm));panel.addView(move);LinearLayout move2=new LinearLayout(this);move2.addView(btn("Learn",this::learnView));move2.addView(btn("Scan",this::scanFarm));move2.addView(btn("Review",this::reviewScan));move2.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(move2);}
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
     private void updateStatus(){
+        if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
-        if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText(pendingKey.startsWith("ready")?readyPoints.size()+" matching spots. Press "+pendingName+" again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
+        if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText(pendingKey.equals("auto")?"Review farm. Press AUTO again within 5s.":pendingKey.startsWith("ready")?readyPoints.size()+" matching spots. Press "+pendingName+" again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
         if(profileButton!=null){profileButton.setText(profiles[profile]);profileButton.setEnabled(!running);}
         if(pageButton!=null)pageButton.setText("Actions "+(page+1)+"/"+((actionNames.length+4)/5));
         if(status!=null)status.setText(profiles[profile]+" · "+(running?runName:actionName(selectedAction))+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
+        if(running&&autoPass&&status!=null)status.setText("AUTO "+(completed+1)+"/"+rounds+" • "+autoHits+" taps sent • "+autoSkips+" skipped\nSTOP ends session");
         if(!running&&!safetyMessage.isEmpty()&&status!=null)status.setText(safetyMessage);
         if(recordedRotation!=-1&&!geometryMatches()&&status!=null)status.setText("Saved layout preserved. Return to its original screen orientation/size, or Reset layout twice.");
         if(actionPoints.size()==actionNames.length)for(int i=0;i<actionNames.length;i++){if(actionButtons[i]!=null){
@@ -345,7 +354,7 @@ public class FarmTapService extends AccessibilityService {
         }}
     }
     private void clearScan(){scanHits.clear();if(scanMarkers!=null){try{wm.removeView(scanMarkers);}catch(RuntimeException ignored){}scanMarkers=null;}}
-    private void hidePanel(){clearScan();if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;smartButton=null;java.util.Arrays.fill(actionButtons,null);}}
+    private void hidePanel(){clearScan();if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;smartButton=null;autoRoundsButton=null;java.util.Arrays.fill(actionButtons,null);}}
     private void removeRecorder(){if(recorder!=null){try{wm.removeView(recorder);}catch(RuntimeException ignored){}recorder=null;}}
     private void recordBatch(){
         if(running||capturing||!inGame()||dialogWarning())return;
@@ -402,6 +411,103 @@ public class FarmTapService extends AccessibilityService {
     private ArrayList<int[]> readyTemplates=new ArrayList<>();
     private long readyUntil=0;
     private int readyAction=-1,readyProfile=-1;
+    private void loadAutoAnchors(){
+        autoAnchors.clear();autoAnchorSamples.clear();
+        try{
+            org.json.JSONArray rows=new org.json.JSONArray(saved.getString(prefKey("autoAnchors"),"[]"));
+            if(rows.length()!=2)return;
+            for(int i=0;i<2;i++){
+                org.json.JSONArray a=rows.getJSONArray(i);float x=(float)a.getDouble(0),y=(float)a.getDouble(1);
+                if(!Float.isFinite(x)||!Float.isFinite(y)||x<0||y<0||x>=recordedWidth||y>=recordedHeight||a.length()!=66)throw new IllegalArgumentException();
+                int[] v=new int[64];for(int k=0;k<64;k++)v[k]=a.getInt(k+2);
+                if(!usefulSample(v))throw new IllegalArgumentException();
+                autoAnchors.add(new PointF(x,y));autoAnchorSamples.add(v);
+            }
+        }catch(Exception e){autoAnchors.clear();autoAnchorSamples.clear();}
+    }
+    private void saveAutoAnchors(){
+        try{org.json.JSONArray rows=new org.json.JSONArray();
+            for(int i=0;i<2;i++){PointF p=autoAnchors.get(i);org.json.JSONArray a=new org.json.JSONArray().put(p.x).put(p.y);for(int c:autoAnchorSamples.get(i))a.put(c);rows.put(a);}
+            saved.edit().putString(prefKey("autoAnchors"),rows.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    private boolean autoSceneMatches(Bitmap b){
+        if(b==null||autoAnchors.size()!=2||autoAnchorSamples.size()!=2)return false;
+        for(int i=0;i<2;i++){PointF p=autoAnchors.get(i);if(overlapsPanel(p,dp(26))||!visualMatch(autoAnchorSamples.get(i),visualSample(b,p)))return false;}return true;
+    }
+    private void trainAuto(){
+        if(running||capturing||recorder!=null)return;
+        if(Build.VERSION.SDK_INT<30||!geometryMatches()||!inGame()||dialogWarning()){halt("Record farm spots in a clear view first (Android 11+)");return;}
+        stop();hidePanel();
+        final ArrayList<PointF> chosen=new ArrayList<>();
+        final Point d=dimensions();final int activeProfile=profile,rot=rotation(),token=generation;
+        View picker=new View(this){
+            final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c){
+                paint.setStyle(Paint.Style.FILL);paint.setColor(Color.rgb(25,65,49));c.drawRect(0,0,getWidth(),dp(90),paint);
+                paint.setColor(Color.WHITE);paint.setTextSize(dp(14));c.drawText("Choose two fixed background landmarks",dp(8),dp(22),paint);c.drawText("No crops, buttons or moving objects",dp(8),dp(42),paint);
+                c.drawText("SAVE "+chosen.size()+"/2",dp(8),dp(71),paint);c.drawText("CANCEL",getWidth()/2f+dp(8),dp(71),paint);
+                paint.setColor(Color.GREEN);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(3));for(PointF p:chosen)c.drawCircle(p.x,p.y,dp(26),paint);
+            }
+        };
+        recorder=picker;picker.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){removeRecorder();showPanel();return true;}
+            if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
+            float x=e.getRawX(),y=e.getRawY();
+            if(y<dp(90)){
+                if(y<dp(46))return true;
+                removeRecorder();compact=true;showPanel();
+                if(x>=d.x/2f||chosen.size()!=2||activeProfile!=profile||rotation()!=rot||!geometryMatches()||!inGame()){safetyMessage="Auto training cancelled";updateStatus();return true;}
+                main.postDelayed(()->{
+                    if(token!=generation||recorder!=null||!inGame()||!geometryMatches()||profile!=activeProfile||dialogWarning())return;
+                    capture(b->{
+                        if(token!=generation||!inGame()||!geometryMatches()||profile!=activeProfile)return;
+                        ArrayList<int[]> samples=new ArrayList<>();
+                        for(PointF p:chosen){int[] a=b==null||overlapsPanel(p,dp(26))?null:visualSample(b,p);if(!usefulSample(a)){halt("Choose two textured landmarks outside the helper panel");return;}samples.add(a);}
+                        autoAnchors.clear();autoAnchors.addAll(chosen);autoAnchorSamples.clear();autoAnchorSamples.addAll(samples);saveAutoAnchors();smart=true;safetyMessage="Auto landmarks saved";updateStatus();
+                    });
+                },500);return true;
+            }
+            if(x<dp(30)||x>d.x-dp(30)||y<dp(100)||y>d.y-dp(30))return true;
+            for(int i=0;i<chosen.size();i++)if(Math.hypot(chosen.get(i).x-x,chosen.get(i).y-y)<dp(28)){chosen.remove(i);v.invalidate();return true;}
+            if(chosen.size()<2&&(chosen.isEmpty()||Math.hypot(chosen.get(0).x-x,chosen.get(0).y-y)>dp(85))){chosen.add(new PointF(x,y));v.invalidate();}
+            return true;
+        });
+        try{wm.addView(picker,params(-1,-1,Gravity.TOP|Gravity.LEFT));}catch(RuntimeException e){recorder=null;showPanel();}
+    }
+    private void startAuto(){
+        if(running||capturing||recorder!=null)return;
+        if(!inGame()||!geometryMatches()||dialogWarning()){halt("Open your saved farm view first");return;}
+        if(Build.VERSION.SDK_INT<30||autoAnchors.size()!=2){halt("Use Setup > Train Auto first");return;}
+        ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();
+        for(int a:new int[]{0,2})for(PointF p:actionPoints.get(a)){
+            int[] sample=learned.get(visualKey(a,p));if(!usefulSample(sample))continue;
+            boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-p.x,anchor.y-p.y)<dp(65))near=true;
+            for(PointF old:seq)if(Math.hypot(old.x-p.x,old.y-p.y)<dp(12))near=true;
+            if(!near&&seq.size()<50){seq.add(new PointF(p.x,p.y));samples.add(sample.clone());}
+        }
+        if(seq.isEmpty()){halt("Learn Harvest or Collect targets away from the landmarks");return;}
+        long now=SystemClock.elapsedRealtime();
+        if(!"auto".equals(pendingKey)||pendingName.isEmpty()||now>pendingUntil){
+            stop();pendingKey="auto";pendingName="AUTO";pendingUntil=now+5000;
+            if(status!=null)status.setText("AUTO: "+seq.size()+" trained targets, "+autoRounds+" pass(es). Press AUTO again. Stay with your farm.");
+            return;
+        }
+        stop();smart=true;autoPass=true;autoHits=autoSkips=cycleHits=0;
+        runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);
+        runName="AUTO";running=true;editing=false;index=0;completed=0;rounds=autoRounds;autoDeadline=SystemClock.elapsedRealtime()+300000;
+        int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
+    }
+    private void advanceAuto(int token,boolean sent){
+        if(!running||generation!=token||!autoPass)return;
+        if(sent){autoHits++;cycleHits++;}else autoSkips++;
+        if(++index>=runPoints.size()){
+            completed++;index=0;
+            if(completed>=rounds||cycleHits==0){halt("Auto finished: "+autoHits+" taps sent, "+autoSkips+" skipped");return;}
+            cycleHits=0;updateStatus();main.postDelayed(()->step(token),15000);return;
+        }
+        updateStatus();main.postDelayed(()->step(token),Math.max(1200,delay));
+    }
     private void readyRun(){readyCheck(false);}
     private void readyFarm(){readyCheck(true);}
     private void readyCheck(boolean all){
@@ -548,7 +654,18 @@ public class FarmTapService extends AccessibilityService {
     private void step(int run){
         if(!running||generation!=run)return;
         if(!inGame()||!geometryMatches()){halt("Game view or display geometry changed");refresh();return;}
+        if(autoPass&&SystemClock.elapsedRealtime()>=autoDeadline){halt("Auto time limit reached");return;}
         PointF p=runPoints.get(index);
+        if(autoPass){
+            if(dialogWarning()){halt("Auto stopped: unexpected dialog");return;}
+            capture(b->{
+                if(!running||generation!=run)return;
+                if(!inGame()||!geometryMatches()||dialogWarning()||!autoSceneMatches(b)){halt("Auto stopped: landmarks changed or screenshot unavailable");return;}
+                if(overlapsPanel(p,dp(26))){halt("Auto stopped: move controls away from targets");return;}
+                if(!visualMatch(runVisuals.get(index),visualSample(b,p))){advanceAuto(run,false);return;}
+                tap(run,p);
+            });return;
+        }
         int[] pos=new int[2];if(panel!=null){panel.getLocationOnScreen(pos);if(p.x>=pos[0]&&p.x<pos[0]+panel.getWidth()&&p.y>=pos[1]&&p.y<pos[1]+panel.getHeight()){halt("Saved spot overlaps controls; move the panel");return;}}
         if(dialogWarning()){halt("Unexpected dialog — stopped");return;}
         if(smart){capture(b->{if(!running||generation!=run)return;if(!inGame()){halt("Game closed during Smart check");return;}if(b==null){halt("Smart check: screenshot unavailable. Stopped.");return;}if(!geometryMatches()||!visualMatch(runVisuals.get(index),visualSample(b,p))){halt("Smart check: spot "+(index+1)+" differs from learned view. Stopped.");return;}tap(run,p);});return;}
@@ -563,6 +680,7 @@ public class FarmTapService extends AccessibilityService {
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(!running||generation!=run)return;
+                if(autoPass){advanceAuto(run,true);return;}
                 index++;if(index==runPoints.size()){index=0;completed++;}
                 if(completed>=rounds){halt("Completed "+completed+" round(s) of recorded taps");return;}updateStatus();main.postDelayed(()->step(run),smart?Math.max(1200,delay):delay);
             }
@@ -570,7 +688,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){autoPass=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
