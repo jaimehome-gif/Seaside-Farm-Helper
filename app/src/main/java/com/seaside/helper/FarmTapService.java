@@ -14,7 +14,7 @@ import java.util.ArrayList;
 public class FarmTapService extends AccessibilityService {
     public static final String GAME = "com.funplus.familyfarm";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards"};
+    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards", "Restock"};
     private final ArrayList<ArrayList<PointF>> actionPoints = new ArrayList<>();
     private int selectedAction = 0;
     private ArrayList<PointF> points = new ArrayList<>();
@@ -26,6 +26,9 @@ public class FarmTapService extends AccessibilityService {
     private boolean autoPass=false;
     private int autoHits,autoSkips,cycleHits,autoRounds=1,autoChanged,autoUnconfirmed,autoPreviewCount;
     private final java.util.HashSet<Integer> attemptedAuto=new java.util.HashSet<>();
+    private final ArrayList<Integer> autoActions=new ArrayList<>();
+    private int productionMask=0;
+    private Button productionButton;
     private int captureSerial=0;
     private final Handler captureWatchdog=new Handler(Looper.getMainLooper());
     private long autoDeadline;
@@ -86,7 +89,7 @@ public class FarmTapService extends AccessibilityService {
     private String prefKey(String key){return profile==0?key:profiles[profile]+"_"+key;}
     private void switchProfile(){
         if(running||capturing)return;
-        stop();safetyMessage="";saveRoutines();geometryNotice=false;resetUntil=0;profile=(profile+1)%profiles.length;
+        stop();safetyMessage="";saveRoutines();geometryNotice=false;resetUntil=0;profile=(profile+1)%profiles.length;productionMask=0;
         for(ArrayList<PointF> a:actionPoints)a.clear();
         selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();updateStatus();
     }
@@ -122,7 +125,7 @@ public class FarmTapService extends AccessibilityService {
         learned.clear();
         if(recordedRotation==-1)return;
         try{org.json.JSONObject o=new org.json.JSONObject(saved.getString(prefKey("visuals"),"{}"));
-            java.util.Iterator<String> it=o.keys();while(it.hasNext()&&learned.size()<550){String k=it.next();if(!k.matches("[0-9]+:[0-9]+:[0-9]+"))continue;org.json.JSONArray a=o.getJSONArray(k);if(a.length()!=64)continue;int[] v=new int[64];for(int i=0;i<64;i++)v[i]=a.getInt(i);learned.put(k,v);}
+            java.util.Iterator<String> it=o.keys();while(it.hasNext()&&learned.size()<600){String k=it.next();if(!k.matches("[0-9]+:[0-9]+:[0-9]+"))continue;org.json.JSONArray a=o.getJSONArray(k);if(a.length()!=64)continue;int[] v=new int[64];for(int i=0;i<64;i++)v[i]=a.getInt(i);learned.put(k,v);}
         }catch(Exception e){learned.clear();}
     }
     private void saveVisuals(){
@@ -298,7 +301,7 @@ public class FarmTapService extends AccessibilityService {
         if(panel==null&&recorder==null&&!capturing)showPanel();
         updateStatus();
     }
-    private void clearAll(){autoAnchors.clear();autoAnchorSamples.clear();if(saved!=null)saved.edit().remove(prefKey("autoAnchors")).apply();swipePath.clear();learned.clear();if(saved!=null)saved.edit().remove(prefKey("visuals")).remove(prefKey("swipe")).remove(prefKey("swipeDuration")).apply();for(ArrayList<PointF> a:actionPoints)a.clear();recordedRotation=-1;recordedWidth=-1;recordedHeight=-1;saveRoutines();}
+    private void clearAll(){productionMask=0;autoAnchors.clear();autoAnchorSamples.clear();if(saved!=null)saved.edit().remove(prefKey("autoAnchors")).apply();swipePath.clear();learned.clear();if(saved!=null)saved.edit().remove(prefKey("visuals")).remove(prefKey("swipe")).remove(prefKey("swipeDuration")).apply();for(ArrayList<PointF> a:actionPoints)a.clear();recordedRotation=-1;recordedWidth=-1;recordedHeight=-1;saveRoutines();}
     private void chooseAction(int action){
         if(running||capturing)return;
         if(selectedAction!=action){stop();}safetyMessage="";selectedAction=action;points=actionPoints.get(action);
@@ -337,6 +340,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout swipeRow=new LinearLayout(this);swipeRow.addView(btn("Record swipe",this::recordSwipe));swipeRow.addView(btn("Swipe",this::runSwipe));setup.addView(swipeRow);
         LinearLayout resetRow=new LinearLayout(this);resetRow.addView(btn("Reset layout",this::resetLayout));resetRow.addView(btn("Disable helper",()->{stop();disableSelf();}));setup.addView(resetRow);
         LinearLayout autoRow=new LinearLayout(this);autoRow.addView(btn("Train Auto",this::trainAuto));autoRoundsButton=btn("Auto: 1 pass",()->{if(!running&&!capturing){stop();autoRounds=autoRounds==1?3:1;updateStatus();}});autoRow.addView(autoRoundsButton);setup.addView(autoRow);
+        LinearLayout productionRow=new LinearLayout(this);productionButton=btn("Auto production: off",this::chooseProduction);productionRow.addView(productionButton);setup.addView(productionRow);
         panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(dp(295),Math.max(dp(100),dimensions().y/2))));
         }
         LinearLayout row3=new LinearLayout(this);
@@ -346,6 +350,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
+        if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
         if(!running&&geometryMatches()&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText(pendingKey.equals("auto")?autoPreviewCount+" matching spots. Press AUTO again within 5s.":pendingKey.startsWith("ready")?readyPoints.size()+" matching spots. Press "+pendingName+" again to start.":("Check farm view, then press "+pendingName+" again to run. STOP cancels."));return;}
@@ -361,7 +366,7 @@ public class FarmTapService extends AccessibilityService {
         }}
     }
     private void clearScan(){scanHits.clear();if(scanMarkers!=null){try{wm.removeView(scanMarkers);}catch(RuntimeException ignored){}scanMarkers=null;}}
-    private void hidePanel(){clearScan();if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;smartButton=null;autoRoundsButton=null;java.util.Arrays.fill(actionButtons,null);}}
+    private void hidePanel(){clearScan();if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;smartButton=null;autoRoundsButton=null;productionButton=null;java.util.Arrays.fill(actionButtons,null);}}
     private void removeRecorder(){if(recorder!=null){try{wm.removeView(recorder);}catch(RuntimeException ignored){}recorder=null;}}
     private void recordBatch(){
         if(running||capturing||!inGame()||dialogWarning())return;
@@ -482,18 +487,37 @@ public class FarmTapService extends AccessibilityService {
         });
         try{wm.addView(picker,params(-1,-1,Gravity.TOP|Gravity.LEFT));}catch(RuntimeException e){recorder=null;showPanel();}
     }
+    private void chooseProduction(){
+        if(running||capturing)return;
+        // Cycle through explicitly selected combinations; off is the default after switching farms.
+        stop();productionMask=(productionMask+1)&7;
+        StringBuilder names=new StringBuilder();
+        if((productionMask&1)!=0)names.append("Plant ");
+        if((productionMask&2)!=0)names.append("Feed ");
+        if((productionMask&4)!=0)names.append("Restock ");
+        safetyMessage=productionMask==0?"Production off: Harvest + Collect only":"Auto also includes "+names+". Use only trained, already stocked actions.";
+        updateStatus();
+    }
+    private int[] selectedAutoActions(){
+        ArrayList<Integer> ids=new ArrayList<>();ids.add(0);ids.add(2);
+        if((productionMask&1)!=0)ids.add(1);
+        if((productionMask&2)!=0)ids.add(3);
+        if((productionMask&4)!=0)ids.add(11);
+        int[] result=new int[ids.size()];for(int i=0;i<result.length;i++)result[i]=ids.get(i);return result;
+    }
+    private boolean productionAction(int action){return action==1||action==3||action==11;}
     private void startAuto(){
         if(running||capturing||recorder!=null)return;
         if(!inGame()||!geometryMatches()||dialogWarning()){halt("Open your saved farm view first");return;}
         if(Build.VERSION.SDK_INT<30||autoAnchors.size()!=2){halt("Use Setup > Train Auto first");return;}
-        ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();
-        for(int a:new int[]{0,2})for(PointF p:actionPoints.get(a)){
+        ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
+        for(int a:selectedAutoActions())for(PointF p:actionPoints.get(a)){
             int[] sample=learned.get(visualKey(a,p));if(!usefulSample(sample))continue;
             boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-p.x,anchor.y-p.y)<dp(65))near=true;
             for(PointF old:seq)if(Math.hypot(old.x-p.x,old.y-p.y)<dp(12))near=true;
-            if(!near&&seq.size()<50){seq.add(new PointF(p.x,p.y));samples.add(sample.clone());}
+            if(!near&&seq.size()<75){seq.add(new PointF(p.x,p.y));samples.add(sample.clone());actions.add(a);}
         }
-        if(seq.isEmpty()){halt("Learn Harvest or Collect targets away from the landmarks");return;}
+        if(seq.isEmpty()){halt("Learn enabled action targets away from the landmarks");return;}
         long now=SystemClock.elapsedRealtime();
         if(!"auto".equals(pendingKey)||pendingName.isEmpty()||now>pendingUntil){
             stop();final int preview=generation,activeProfile=profile;
@@ -507,7 +531,7 @@ public class FarmTapService extends AccessibilityService {
             });return;
         }
         stop();smart=true;autoPass=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
-        runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);
+        runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
         runName="AUTO";running=true;editing=false;index=0;completed=0;rounds=autoRounds;autoDeadline=SystemClock.elapsedRealtime()+300000;
         int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
     }
@@ -670,6 +694,7 @@ public class FarmTapService extends AccessibilityService {
         if(autoPass&&SystemClock.elapsedRealtime()>=autoDeadline){halt("Auto time limit reached");return;}
         PointF p=runPoints.get(index);
         if(autoPass){
+            if(index<0||index>=autoActions.size()){halt("Auto action plan invalid");return;}
             if(attemptedAuto.contains(index)){advanceAuto(run,false);return;}
             if(dialogWarning()){halt("Auto stopped: unexpected dialog");return;}
             capture(b->{
@@ -695,14 +720,17 @@ public class FarmTapService extends AccessibilityService {
                 if(!inGame()||!geometryMatches()||dialogWarning()||!autoSceneMatches(b)||overlapsPanel(p,dp(26))){halt("Auto stopped: cannot verify post-tap farm view");return;}
                 int[] actual=visualSample(b,p);
                 if(actual==null){halt("Auto stopped: target verification unavailable");return;}
-                if(!visualMatch(runVisuals.get(index),actual))autoChanged++;else autoUnconfirmed++;
+                if(!visualMatch(runVisuals.get(index),actual))autoChanged++;else {
+                    autoUnconfirmed++;
+                    if(productionAction(autoActions.get(index))){autoHits++;halt("Production action unconfirmed. Check stock or the game screen before restarting.");return;}
+                }
                 advanceAuto(run,true);
             });
         },1500);
     }
     private void tap(int run,PointF p){
         if(!running||generation!=run)return;
-        if(!inGame()||!geometryMatches()||dialogWarning()){halt("Screen changed — stopped");return;}
+        if(!inGame()||!geometryMatches()||dialogWarning()||(autoPass&&SystemClock.elapsedRealtime()>=autoDeadline)){halt("Screen changed or session expired — stopped");return;}
         if(panel!=null){int[] q=new int[2];panel.getLocationOnScreen(q);if(p.x>=q[0]&&p.x<q[0]+panel.getWidth()&&p.y>=q[1]&&p.y<q[1]+panel.getHeight()){halt("Saved spot overlaps controls; move the panel");return;}}
         Path path=new Path();path.moveTo(p.x,p.y);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
