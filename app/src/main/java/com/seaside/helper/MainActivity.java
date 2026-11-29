@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.13");
+        title.setText("My Farm Helper 3.14");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -61,10 +61,10 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->prefs.edit().putString("slot8",first.getText().toString().trim()).putString("slot9",second.getText().toString().trim()).apply()).show();
         });root.addView(names);
         Button tools=new Button(this);toolsButton=tools;tools.setText("Farm tools · reminders · backup");
-        tools.setOnClickListener(v->{if(!FamilyAccess.advanced())return;new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders","Approve mission help"},(d,i)->{
+        tools.setOnClickListener(v->{if(!FamilyAccess.advanced())return;new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders","Approve mission help","Approve coin job"},(d,i)->{
             if(!FamilyAccess.advanced())return;
             if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Unlock Grown-up settings first. Open the game, then Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. On a mission screen, grown-ups can open Setup > Read missions, then return to the helper and choose Farm tools > Approve mission help. Read missions combines Android accessibility labels and local Latin screenshot text recognition. Recognition can be wrong. Label item binds a learned routine to one exact item; changed spots or samples require a fresh label. Optionally teach exactly one Open missions button in the farm view and one Close missions button in the mission view, then enable navigation in the mission approval. Starting on the mission view rereads the approved goal and only closes a visually matching button. The helper checks the farm and button before opening it, then reads the mission progress twice; both readings must agree. If the screen differs it stops. If unavailable, enter the mission manually. Mission help runs only the approved trained routine, with a capped number of taps; it can read matching visible mission progress, but cannot independently verify server rewards. Grown-ups can also use Mission setup to select a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan compares up to eight learned ready appearances at the current zoom and ranks candidates. Review every candidate before saving. The mission reader can associate a written objective such as Harvest 6 Corn with a unique matching progress counter to its right. Icon-only tasks and missing or ambiguous progress still require manual review. Read screen distinguishes visible order, kitchen, fishing, store and event panels and reports readable stock/count fields without making purchases, delivering items or claiming rewards. Known non-mission panels are excluded from mission recognition. In Kitchen or Helicopter Order panels, Teach icon saves a small locally labelled example. Read screen reports possible named shortages for matching icons above counters. Teach examples on that same panel type and zoom, review the result, and clear mistaken labels with Clear icons. This feature does not tap game controls or submit orders. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
-            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else if(i==7)manageReminders();else chooseMissionHelp();
+            else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else if(i==7)manageReminders();else if(i==8)chooseMissionHelp();else chooseCoinJob();
         }).show();});root.addView(tools);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -119,6 +119,49 @@ public class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Choose a mission to help")
           .setItems(rows,(d,i)->{if(FamilyAccess.advanced())missionApprovalForm(i<found.size()?found.get(i):null);})
           .setNegativeButton("Cancel",null).show();
+    }
+    private void chooseCoinJob(){
+        if(!FamilyAccess.advanced()||web==null)return;
+        if(!tapServiceEnabled()){note("Enable tap controls and train the item first.");return;}
+        web.evaluateJavascript("typeof coinCandidates314==='function'?coinCandidates314():[]",value->{
+            if(!FamilyAccess.advanced()||isFinishing())return;
+            try{
+                org.json.JSONArray rows=new org.json.JSONArray(value);
+                if(rows.length()==0){note("Save a profitable Harvest or Collect job with an exact item label, then enter your current coin budget in Coins and Ranch Cash.");return;}
+                java.util.ArrayList<org.json.JSONObject> candidates=new java.util.ArrayList<>();
+                java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+                for(int i=0;i<Math.min(10,rows.length());i++){
+                    org.json.JSONObject j=rows.getJSONObject(i);
+                    int action=j.getInt("action");String item=j.getString("item"),name=j.getString("name");
+                    if((action!=0&&action!=2)||MissionGoal.of(action,item,0,1)==null||j.getLong("net")<=0||j.getInt("batches")<=0||name.length()>60)continue;
+                    candidates.add(j);labels.add(name+" — "+j.getLong("net")+" net coins per planned batch");
+                }
+                if(candidates.isEmpty()){note("No valid coin jobs available.");return;}
+                new android.app.AlertDialog.Builder(this).setTitle("Choose ranked coin preparation job").setItems(labels.toArray(new String[0]),(d,i)->{
+                    if(FamilyAccess.advanced())approveCoinJob(candidates.get(i));
+                }).setNegativeButton("Cancel",null).show();
+            }catch(Exception e){note("Could not read the saved coin jobs.");}
+        });
+    }
+    private void approveCoinJob(org.json.JSONObject job){
+        if(!FamilyAccess.advanced())return;
+        final String item=job.optString("item");final int action=job.optInt("action",-1);
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
+        TextView intro=new TextView(this);intro.setText("Prepare ready "+item+" for the chosen job. This does not sell products, award coins, buy supplies or verify live balances. A tap may not equal a production batch.");fields.addView(intro);
+        Spinner farm=new Spinner(this);farm.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Seaside","Island","Cloud"}));fields.addView(farm);
+        EditText cap=new EditText(this);cap.setHint("Maximum taps, 1–30");cap.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);cap.setText(String.valueOf(Math.min(10,job.optInt("batches",1))));fields.addView(cap);
+        CheckBox confirm=new CheckBox(this);confirm.setText("I checked the exact item routine, ready products, current supplies and coin reserve. No purchase or sell controls are trained. I will supervise.");fields.addView(confirm);
+        new android.app.AlertDialog.Builder(this).setTitle("Approve coin preparation").setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
+            if(!FamilyAccess.advanced()||!confirm.isChecked()){note("A grown-up must review the job first.");return;}
+            try{
+                int limit=Integer.parseInt(cap.getText().toString());
+                MissionGoal goal=MissionGoal.of(action,item,0,limit);
+                Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
+                if(game==null){note("Family Farm Seaside is not installed.");return;}
+                if(limit<1||limit>30||!FamilyAccess.approveCoin(goal,farm.getSelectedItemPosition())){note("Use a valid item and a tap limit of 1–30.");return;}
+                refreshFamily();startActivity(game);
+            }catch(NumberFormatException e){note("Enter a tap limit from 1 to 30.");}
+        }).show();
     }
     private void missionApprovalForm(MissionGoal detected){
         if(!FamilyAccess.advanced())return;
@@ -257,7 +300,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.13 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.14 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
