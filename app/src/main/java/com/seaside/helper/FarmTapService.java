@@ -14,13 +14,16 @@ import java.util.ArrayList;
 public class FarmTapService extends AccessibilityService {
     public static final String GAME = "com.funplus.familyfarm";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water"};
+    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2"};
     private final ArrayList<ArrayList<PointF>> actionPoints = new ArrayList<>();
     private int selectedAction = 0;
     private ArrayList<PointF> points = new ArrayList<>();
     private final Button[] actionButtons = new Button[actionNames.length];
     private final ArrayList<PointF> runPoints = new ArrayList<>();
-    private boolean editing=false, allRun=false;
+    private boolean editing=false;
+    private final String[] profiles={"Seaside","Island","Cloud"};
+    private int profile=0, page=0;
+    private Button profileButton, pageButton;
     private int recordedWidth=-1, recordedHeight=-1;
     private String runName="";
     private android.content.SharedPreferences saved;
@@ -57,18 +60,30 @@ public class FarmTapService extends AccessibilityService {
     private int rotation(){return wm.getDefaultDisplay().getRotation();}
     private Point dimensions(){Point p=new Point();wm.getDefaultDisplay().getRealSize(p);return p;}
     private boolean geometryMatches(){Point p=dimensions();return recordedRotation==rotation()&&recordedWidth==p.x&&recordedHeight==p.y;}
+    private String prefKey(String key){return profile==0?key:profiles[profile]+"_"+key;}
+    private void switchProfile(){
+        if(running)return;
+        stop();saveRoutines();profile=(profile+1)%profiles.length;
+        for(ArrayList<PointF> a:actionPoints)a.clear();
+        selectedAction=0;points=actionPoints.get(0);editing=false;loadRoutines();updateStatus();
+    }
+    private String actionName(int i){
+        if(i<8)return actionNames[i];
+        String name=getSharedPreferences("farm-custom-labels",MODE_PRIVATE).getString("slot"+i,actionNames[i]);
+        return name==null||name.trim().isEmpty()?actionNames[i]:name.trim();
+    }
     private void saveRoutines(){
         if(saved==null)return;
         try{org.json.JSONArray outer=new org.json.JSONArray();
             for(ArrayList<PointF> a:actionPoints){org.json.JSONArray inner=new org.json.JSONArray();
                 for(PointF p:a)inner.put(new org.json.JSONArray().put(p.x).put(p.y));outer.put(inner);}
-            saved.edit().putString("points",outer.toString()).putInt("rotation",recordedRotation).putInt("width",recordedWidth).putInt("height",recordedHeight).apply();
+            saved.edit().putString(prefKey("points"),outer.toString()).putInt(prefKey("rotation"),recordedRotation).putInt(prefKey("width"),recordedWidth).putInt(prefKey("height"),recordedHeight).apply();
         }catch(Exception ignored){}
     }
     private void loadRoutines(){
-        recordedRotation=saved.getInt("rotation",-1);recordedWidth=saved.getInt("width",-1);recordedHeight=saved.getInt("height",-1);
+        recordedRotation=saved.getInt(prefKey("rotation"),-1);recordedWidth=saved.getInt(prefKey("width"),-1);recordedHeight=saved.getInt(prefKey("height"),-1);
         try{if(recordedRotation==-1||!geometryMatches()){clearAll();return;}
-            org.json.JSONArray outer=new org.json.JSONArray(saved.getString("points","[]"));
+            org.json.JSONArray outer=new org.json.JSONArray(saved.getString(prefKey("points"),"[]"));
             for(int i=0;i<Math.min(actionNames.length,outer.length());i++){
                 org.json.JSONArray inner=outer.getJSONArray(i);
                 for(int j=0;j<Math.min(50,inner.length());j++){org.json.JSONArray p=inner.getJSONArray(j);
@@ -108,14 +123,17 @@ public class FarmTapService extends AccessibilityService {
         if(panel!=null||!inGame())return;
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(5),dp(4),dp(5),dp(4));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);panel.addView(status);
-        for(int first=0;first<actionNames.length;first+=3){
+        for(int first=page*5;first<Math.min(page*5+5,actionNames.length);first+=3){
             LinearLayout shortcuts=new LinearLayout(this);
-            for(int i=first;i<Math.min(first+3,actionNames.length);i++){
-                final int action=i;actionButtons[i]=btn(actionNames[i],()->chooseAction(action));
+            for(int i=first;i<Math.min(first+3,Math.min(page*5+5,actionNames.length));i++){
+                final int action=i;actionButtons[i]=btn(actionName(i),()->chooseAction(action));
                 actionButtons[i].setTextSize(12);shortcuts.addView(actionButtons[i]);
             }
             panel.addView(shortcuts);
         }
+        LinearLayout nav=new LinearLayout(this);
+        profileButton=btn(profiles[profile],this::switchProfile);nav.addView(profileButton);
+        pageButton=btn("More actions",()->{if(!running){stop();page=1-page;hidePanel();showPanel();}});nav.addView(pageButton);panel.addView(nav);
         LinearLayout row=new LinearLayout(this);
         row.addView(btn("+ Farm spot",()->{if(!running&&points.size()<50)record();}));row.addView(btn("Undo",()->{if(!running&&!points.isEmpty()){pendingName="";points.remove(points.size()-1);saveRoutines();updateStatus();}}));row.addView(btn("Clear spots",()->{stop();points.clear();saveRoutines();updateStatus();}));panel.addView(row);
         LinearLayout row2=new LinearLayout(this);
@@ -127,13 +145,15 @@ public class FarmTapService extends AccessibilityService {
     }
     private void updateStatus(){
         if(!running&&!pendingName.isEmpty()&&SystemClock.elapsedRealtime()<=pendingUntil){if(status!=null)status.setText("Check farm view, then press "+pendingName+" again to run. STOP cancels.");return;}
-        if(status!=null)status.setText((running?runName:actionNames[selectedAction])+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
+        if(profileButton!=null){profileButton.setText(profiles[profile]);profileButton.setEnabled(!running);}
+        if(pageButton!=null)pageButton.setText(page==0?"More actions":"Main actions");
+        if(status!=null)status.setText(profiles[profile]+" · "+(running?runName:actionName(selectedAction))+" • "+(running?"RUNNING "+completed+"/"+rounds:editing?"EDIT MODE":points.isEmpty()?"Set up farm spots":"Ready to run")+"\n"+points.size()+" saved spots • "+delay+" ms • "+repeat+" rounds");
         if(actionPoints.size()==actionNames.length)for(int i=0;i<actionNames.length;i++){if(actionButtons[i]!=null){
-            actionButtons[i].setText(actionNames[i]+(editing||actionPoints.get(i).isEmpty()?"\nSet up":"\nRun"));
+            actionButtons[i].setText(actionName(i)+(editing||actionPoints.get(i).isEmpty()?"\nSet up":"\nRun"));
             actionButtons[i].setEnabled(!running);
         }}
     }
-    private void hidePanel(){if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;}}
+    private void hidePanel(){if(panel!=null){try{wm.removeView(panel);}catch(RuntimeException ignored){}panel=null;status=null;profileButton=null;pageButton=null;java.util.Arrays.fill(actionButtons,null);}}
     private void removeRecorder(){if(recorder!=null){try{wm.removeView(recorder);}catch(RuntimeException ignored){}recorder=null;}}
     private void record(){
         if(!inGame()||running||points.size()>=50)return;
@@ -198,7 +218,7 @@ public class FarmTapService extends AccessibilityService {
         if(!sent){stop();updateStatus();}
     }
     private void stop(){pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();clearAll();removeRecorder();hidePanel();refresh();}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
 }
