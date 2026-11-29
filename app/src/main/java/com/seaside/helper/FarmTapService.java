@@ -164,6 +164,9 @@ public class FarmTapService extends AccessibilityService {
         if(panel!=null){int[] pos=new int[2];panel.getLocationOnScreen(pos);if(x>=pos[0]-radius&&x<=pos[0]+panel.getWidth()+radius&&y>=pos[1]-radius&&y<=pos[1]+panel.getHeight()+radius)return false;}
         return true;
     }
+    private boolean overlapsPanel(PointF p,int radius){
+        if(panel==null)return false;int[] q=new int[2];panel.getLocationOnScreen(q);return p.x>=q[0]-radius&&p.x<=q[0]+panel.getWidth()+radius&&p.y>=q[1]-radius&&p.y<=q[1]+panel.getHeight()+radius;
+    }
     private boolean usefulSample(int[] a){
         if(a==null)return false;int r=0,g=0,b=0;
         for(int c:a){r+=Color.red(c);g+=Color.green(c);b+=Color.blue(c);}
@@ -172,7 +175,8 @@ public class FarmTapService extends AccessibilityService {
     }
     private void scanFarm(){
         if(scanMarkers!=null){clearScan();safetyMessage="Scan preview cleared";updateStatus();return;}
-        if(running||capturing||!inGame()||!geometryMatches()||dialogWarning()){halt("Open a clear trained farm view first");return;}
+        if(running||capturing)return;
+        if(!inGame()||!geometryMatches()||dialogWarning()){halt("Open a clear trained farm view first");return;}
         int[] sample=null;for(PointF p:points){int[] a=learned.get(visualKey(p));if(usefulSample(a)){sample=a.clone();break;}}
         if(sample==null){halt("Learn a distinct ready item in this routine first");return;}
         stop();final int token=generation;final int[] template=sample;final Point dim=dimensions();
@@ -248,8 +252,8 @@ public class FarmTapService extends AccessibilityService {
         stop();final int token=generation;final int p=profile;final ArrayList<PointF> targets=new ArrayList<>(points);
         capture(b->{if(token!=generation||p!=profile||!inGame()||!geometryMatches())return;
             if(b==null){halt("Screenshot unavailable; no samples saved");return;}
-            int n=0;for(PointF point:targets){int[] v=visualSample(b,point);if(usefulSample(v)){learned.put(visualKey(point),v);n++;}else learned.remove(visualKey(point));}
-            saveVisuals();smart=true;safetyMessage="Learned "+n+" of "+targets.size()+" selected spots; Smart checks enabled";diagnostic(safetyMessage);updateStatus();
+            int n=0;for(PointF point:targets){int[] v=overlapsPanel(point,dp(24))?null:visualSample(b,point);if(usefulSample(v)){learned.put(visualKey(point),v);n++;}else learned.remove(visualKey(point));}
+            saveVisuals();smart=true;safetyMessage="Learned "+n+" of "+targets.size()+" selected spots; move panel if any are obscured";diagnostic(safetyMessage);updateStatus();
         });
     }
     private void diagnostic(String message){
@@ -322,7 +326,7 @@ public class FarmTapService extends AccessibilityService {
         }
         LinearLayout row3=new LinearLayout(this);
         row3.addView(btn("Farm All",this::startAll));row3.addView(btn("Run",this::start));row3.addView(btn("STOP",()->{halt("Stopped by user");}));row3.addView(btn(compact?"Setup":"Compact",()->{if(!running&&!capturing){stop();compact=!compact;hidePanel();showPanel();}}));panel.addView(row3);
-        if(compact){LinearLayout move=new LinearLayout(this);move.addView(btn(bottom?"Move up":"Move down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(move);}
+        if(compact){LinearLayout move=new LinearLayout(this);move.addView(btn("Learn",this::learnView));move.addView(btn("Scan",this::scanFarm));move.addView(btn("Review",this::reviewScan));move.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(move);}
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
