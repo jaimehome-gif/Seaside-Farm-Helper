@@ -14,17 +14,24 @@ final class FamilyAccess {
     private static long advancedUntil,helpUntil;
     private static int approvedProduction;
     private static int approvedProfile=-1;
+    private static MissionGoal approvedMission;
+    private static final java.util.ArrayList<MissionGoal> detected=new java.util.ArrayList<>();
+    private static long detectedUntil;
     private static int failures;
     private static long retryAfter;
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("family-access-v1",Context.MODE_PRIVATE);}
     static boolean hasPin(Context c){return prefs(c).contains("hash");}
     static boolean advanced(){return advancedUntil>SystemClock.elapsedRealtime();}
-    static void lock(){advancedUntil=0;helpUntil=0;approvedProduction=0;approvedProfile=-1;}
+    static void lock(){advancedUntil=0;helpUntil=0;approvedProduction=0;approvedProfile=-1;approvedMission=null;}
     static boolean helpReady(){return helpUntil>SystemClock.elapsedRealtime();}
-    static boolean consumeHelp(){if(!helpReady())return false;helpUntil=0;return true;}
+    static boolean consumeHelp(){if(!helpReady())return false;helpUntil=0;approvedMission=null;return true;}
     static int production(){return helpReady()?approvedProduction:0;}
     static int profile(){return helpReady()?approvedProfile:-1;}
-    static boolean approveHelp(int production,int profile){if(!advanced()||profile<0||profile>2)return false;advancedUntil=0;approvedProduction=production&7;approvedProfile=profile;helpUntil=SystemClock.elapsedRealtime()+120000;return true;}
+    static MissionGoal mission(){return helpReady()?approvedMission:null;}
+    static void replaceDetected(java.util.List<MissionGoal> goals){detected.clear();if(advanced())detected.addAll(goals);detectedUntil=SystemClock.elapsedRealtime()+600000;}
+    static java.util.ArrayList<MissionGoal> detectedMissions(){return advanced()&&SystemClock.elapsedRealtime()<detectedUntil?new java.util.ArrayList<>(detected):new java.util.ArrayList<>();}
+    static boolean approveMission(MissionGoal goal,int profile){if(goal==null||!approveHelp(0,profile))return false;approvedMission=goal;return true;}
+    static boolean approveHelp(int production,int profile){if(!advanced()||profile<0||profile>2)return false;advancedUntil=0;approvedProduction=production&7;approvedProfile=profile;approvedMission=null;helpUntil=SystemClock.elapsedRealtime()+120000;return true;}
     private static byte[] derive(char[] pin,byte[] salt)throws Exception{
         PBEKeySpec spec=new PBEKeySpec(pin,salt,60000,256);
         try{return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();}
