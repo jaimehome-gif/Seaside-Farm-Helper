@@ -5,7 +5,7 @@ import java.util.regex.*;
 
 /** Classifies visible English panel text. Never authorizes taps or spending. */
 final class ScreenContext {
-    enum Kind {UNKNOWN,MISSION,DAILY_QUEST,PASS,ORDER,HELICOPTER,TRADE,KITCHEN,SHOP,FISHING,MARINE,ARCHIVE,FOUNTAIN}
+    enum Kind {UNKNOWN,MISSION,DAILY_QUEST,PASS,ORDER,HELICOPTER,TRADE,KITCHEN,SHOP,FISHING,MARINE,ARCHIVE,FOUNTAIN,REWARDS}
     final Kind kind;
     final int counters,shortages,complete;
     private ScreenContext(Kind k,int n,int s,int c){kind=k;counters=n;shortages=s;complete=c;}
@@ -24,6 +24,7 @@ final class ScreenContext {
         else if(labels.contains("kitchen")||labels.contains("fork needed")||labels.contains("make")&&lines.stream().anyMatch(t->t.startsWith("you have:")))k=Kind.KITCHEN;
         else if(labels.contains("crops")&&(labels.contains("farm aides")||labels.contains("consumables"))||labels.contains("animals")&&labels.contains("machines")&&labels.contains("farm aides"))k=Kind.SHOP;
         else if(lines.stream().anyMatch(t->t.startsWith("fish harvested:"))||labels.contains("best catch:")&&labels.contains("biggest catch:"))k=Kind.FISHING;
+        else if(labels.contains("achievements")||labels.contains("gallery")||labels.contains("fish book")||labels.contains("level up"))k=Kind.REWARDS;
         else if(labels.contains("seaside pass"))k=Kind.PASS;
         else if(labels.contains("daily quests")||labels.contains("daily quest"))k=Kind.DAILY_QUEST;
         else if(labels.contains("special mission archive")||lines.stream().anyMatch(t->t.startsWith("finish all parts of mission")))k=Kind.ARCHIVE;
@@ -44,6 +45,7 @@ final class ScreenContext {
             case SHOP:case MARINE:case FOUNTAIN:return kindName()+": resource or purchase controls may be present. No taps.";
             case FISHING:return "Fishing screen: catch and capacity counters are not farming mission progress.";
             case ARCHIVE:return "Mission archive: select an individual mission to read its requirements.";
+            case REWARDS:return "Reward panel: check available earned rewards in the game.";
             case MISSION:return "Written mission requirements detected.";
             default:return "Screen not identified. Open a written mission or supported panel.";
         }
