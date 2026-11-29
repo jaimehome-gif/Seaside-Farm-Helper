@@ -49,7 +49,7 @@ jobs:
       - name: Run native mission parser tests
         run: |
           mkdir -p /tmp/mission-tests
-          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java app/src/main/java/com/seaside/helper/FirstLook.java tests/FirstLookTest.java app/src/main/java/com/seaside/helper/ReadyAction.java tests/ReadyActionTest.java app/src/main/java/com/seaside/helper/FarmNext.java tests/FarmNextTest.java app/src/main/java/com/seaside/helper/AutonomousJob.java tests/AutonomousJobTest.java app/src/main/java/com/seaside/helper/FreeResources.java tests/FreeResourcesTest.java app/src/main/java/com/seaside/helper/ScreenReadReport.java tests/ScreenReadReportTest.java app/src/main/java/com/seaside/helper/VisualFarm.java tests/VisualFarmTest.java
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java app/src/main/java/com/seaside/helper/FirstLook.java tests/FirstLookTest.java app/src/main/java/com/seaside/helper/ReadyAction.java tests/ReadyActionTest.java app/src/main/java/com/seaside/helper/FarmNext.java tests/FarmNextTest.java app/src/main/java/com/seaside/helper/AutonomousJob.java tests/AutonomousJobTest.java app/src/main/java/com/seaside/helper/FreeResources.java tests/FreeResourcesTest.java app/src/main/java/com/seaside/helper/ScreenReadReport.java tests/ScreenReadReportTest.java app/src/main/java/com/seaside/helper/VisualFarm.java tests/VisualFarmTest.java app/src/main/java/com/seaside/helper/FarmObjects.java tests/FarmObjectsTest.java
           java -cp /tmp/mission-tests com.seaside.helper.MissionGoalTest
           java -cp /tmp/mission-tests com.seaside.helper.MissionRowsTest
           java -cp /tmp/mission-tests com.seaside.helper.ScreenContextTest
@@ -63,15 +63,16 @@ jobs:
           java -cp /tmp/mission-tests com.seaside.helper.FreeResourcesTest
           java -cp /tmp/mission-tests com.seaside.helper.ScreenReadReportTest
           java -cp /tmp/mission-tests com.seaside.helper.VisualFarmTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmObjectsTest
       - run: gradle :app:assembleDebug
       - name: Verify and name APK
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > /tmp/helper-permissions.txt
           if grep -q "android.permission.INTERNET" /tmp/helper-permissions.txt; then echo "Unexpected INTERNET permission"; exit 1; fi
-          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.30.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.31.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seaside-farm-helper-debug
-          path: Seaside-Farm-Helper-3.30.apk
+          path: Seaside-Farm-Helper-3.31.apk
           if-no-files-found: error
