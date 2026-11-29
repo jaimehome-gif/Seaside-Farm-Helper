@@ -14,7 +14,7 @@ import java.util.ArrayList;
 public class FarmTapService extends AccessibilityService {
     public static final String GAME = "com.funplus.familyfarm";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards", "Restock", "Missions", "Open missions"};
+    private final String[] actionNames = {"Harvest", "Plant", "Collect", "Feed", "Fertilise", "Clean", "Water", "Fish", "Custom 1", "Custom 2", "Rewards", "Restock", "Missions", "Open missions", "Close missions"};
     private final ArrayList<ArrayList<PointF>> actionPoints = new ArrayList<>();
     private int selectedAction = 0;
     private ArrayList<PointF> points = new ArrayList<>();
@@ -131,7 +131,7 @@ public class FarmTapService extends AccessibilityService {
         learned.clear();
         if(recordedRotation==-1)return;
         try{org.json.JSONObject o=new org.json.JSONObject(saved.getString(prefKey("visuals"),"{}"));
-            java.util.Iterator<String> it=o.keys();while(it.hasNext()&&learned.size()<700){String k=it.next();if(!k.matches("[0-9]+:[0-9]+:[0-9]+"))continue;org.json.JSONArray a=o.getJSONArray(k);if(a.length()!=64)continue;int[] v=new int[64];for(int i=0;i<64;i++)v[i]=a.getInt(i);learned.put(k,v);}
+            java.util.Iterator<String> it=o.keys();while(it.hasNext()&&learned.size()<750){String k=it.next();if(!k.matches("[0-9]+:[0-9]+:[0-9]+"))continue;org.json.JSONArray a=o.getJSONArray(k);if(a.length()!=64)continue;int[] v=new int[64];for(int i=0;i<64;i++)v[i]=a.getInt(i);learned.put(k,v);}
         }catch(Exception e){learned.clear();}
     }
     private void saveVisuals(){
@@ -330,7 +330,7 @@ public class FarmTapService extends AccessibilityService {
         Button help=btn(FamilyAccess.mission()!=null?"Help my mission":"Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
-        if(lastMission!=null){Button progress=btn("Check mission progress",this::checkMissionProgress);progress.setMinimumHeight(dp(44));panel.addView(progress);}
+        Button progress=btn("Check mission progress",this::checkMissionProgress);progress.setMinimumHeight(dp(44));panel.addView(progress);
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
@@ -441,7 +441,8 @@ public class FarmTapService extends AccessibilityService {
             diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
         });
     }
-    private void startFamilyHelp(){
+    private void startFamilyHelp(){startFamilyHelp(null,true);}
+    private void startFamilyHelp(MissionGoal live,boolean allowNavigation){
         if(running||capturing||readingText||recorder!=null)return;
         if(!FamilyAccess.helpReady()){halt("Ask a grown-up to approve farm help first.");return;}
         int approved=FamilyAccess.profile();
@@ -449,7 +450,9 @@ public class FarmTapService extends AccessibilityService {
         if(profile!=approved){stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
         if(!inGame()||!geometryMatches()||Build.VERSION.SDK_INT<30||dialogWarning()||autoAnchors.size()!=2){halt("Ask a grown-up to check the farm setup.");return;}
         ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
-        final MissionGoal mission=FamilyAccess.mission();final boolean returnApproved=FamilyAccess.missionNavigation();
+        final MissionGoal approvedGoal=FamilyAccess.mission();
+        if(live!=null&&(approvedGoal==null||!approvedGoal.sameGoal(live)||live.done<approvedGoal.done)){halt("Mission changed. Ask a grown-up to review.");return;}
+        final MissionGoal mission=live==null?approvedGoal:live;final boolean returnApproved=FamilyAccess.missionNavigation();
         int mask=FamilyAccess.production();
         ArrayList<Integer> enabled=new ArrayList<>();if(mission!=null){enabled.add(mission.action);}else{enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);}
         if(mission!=null&&!mission.itemKey().equals(trainedItem(mission.action))){halt("Ask a grown-up to label the learned routine for "+mission.item+".");return;}
@@ -464,7 +467,8 @@ public class FarmTapService extends AccessibilityService {
         safetyMessage=mission==null?"Checking your farm jobs…":"Checking trained "+MissionGoal.verb(mission.action).toLowerCase(java.util.Locale.ROOT)+" spots for "+mission.item+"…";updateStatus();
         capture(b->{
             if(preview!=generation||!inGame()||!geometryMatches())return;
-            if(dialogWarning()||!autoSceneMatches(b)){halt("Farm view changed. Ask a grown-up.");return;}
+            if(dialogWarning()){halt("Farm view changed. Ask a grown-up.");return;}
+            if(!autoSceneMatches(b)){if(b!=null&&mission!=null&&returnApproved&&allowNavigation){navigateToFarm(mission);return;}halt("Farm view changed. Ask a grown-up.");return;}
             int matches=0;for(int i=0;i<seq.size();i++)if(visualMatch(samples.get(i),visualSample(b,seq.get(i))))matches++;
             if(matches==0){halt("Nothing ready in the learned spots yet.");return;}
             if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
@@ -473,6 +477,45 @@ public class FarmTapService extends AccessibilityService {
             runningMission=mission;missionReturn=returnApproved;if(mission!=null)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
+    }
+    private MissionGoal matchingProgress(MissionGoal expected,ArrayList<MissionGoal> rows){
+        if(rows==null)return null;
+        MissionGoal match=null;
+        for(MissionGoal g:rows)if(expected.sameGoal(g)){if(match!=null&&match.done!=g.done)return null;match=g;}
+        return match!=null&&match.done>=expected.done?match:null;
+    }
+    private void navigateToFarm(MissionGoal expected){
+        if(!FamilyAccess.helpReady()||!FamilyAccess.missionNavigation()||actionPoints.get(14).size()!=1){halt("Open the trained farm view first.");return;}
+        PointF target=actionPoints.get(14).get(0);
+        int[] template=learned.get(visualKey(14,target));
+        if(!usefulSample(template)||overlapsPanel(target,dp(26))){halt("Ask a grown-up to teach the mission close button.");return;}
+        final int token=generation;
+        safetyMessage="Checking mission before opening farm…";updateStatus();
+        main.postDelayed(()->{
+            if(token!=generation||!FamilyAccess.helpReady()||!inGame()||dialogWarning())return;
+            readScreenText(rows->{
+                if(token!=generation||!FamilyAccess.helpReady())return;
+                MissionGoal actual=matchingProgress(expected,rows);
+                if(actual==null){halt("Mission text does not match approval. No navigation.");return;}
+                if(actual.remaining()==0){FamilyAccess.consumeHelp();halt("Mission already reads complete. Check your reward.");return;}
+                main.postDelayed(()->{
+                    if(token!=generation||!FamilyAccess.helpReady()||!inGame()||dialogWarning())return;
+                    capture(b->{
+                        if(token!=generation||!FamilyAccess.helpReady()||!inGame()||!geometryMatches()||dialogWarning()||b==null||overlapsPanel(target,dp(26))||!visualMatch(template,visualSample(b,target))){halt("Mission close button not confirmed.");return;}
+                        Path path=new Path();path.moveTo(target.x,target.y);
+                        GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
+                        boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
+                            @Override public void onCompleted(GestureDescription g){
+                                if(token!=generation)return;
+                                main.postDelayed(()->{if(token==generation&&FamilyAccess.helpReady())startFamilyHelp(actual,false);},1800);
+                            }
+                            @Override public void onCancelled(GestureDescription g){if(token==generation)halt("Mission navigation cancelled.");}
+                        },main);
+                        if(!sent)halt("Could not open farm.");
+                    });
+                },500);
+            });
+        },500);
     }
     private void showPanel(){
         if(panel!=null||!inGame())return;
@@ -744,7 +787,7 @@ public class FarmTapService extends AccessibilityService {
     private void readyFarm(){readyCheck(true);}
     private void readyCheck(boolean all){
         if(running||capturing||recorder!=null)return;
-        if(!all&&(selectedAction==12||selectedAction==13)){halt("For Missions use Run: every saved step must match in order");return;}
+        if(!all&&selectedAction>=12){halt("For Missions use Run: every saved step must match in order");return;}
         if(!inGame()||!geometryMatches()||dialogWarning()){halt("Record and learn safe targets in the current farm first");return;}
         if(!smart){halt("Enable Smart mode to check ready targets");return;}
         final String key=all?"ready-farm":"ready",name=all?"Ready farm":"Ready run";
@@ -856,7 +899,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void start(){
         if(running||capturing)return;
-        if(selectedAction==13){halt("Open missions is a navigation-only routine. Use approved mission help.");return;}
+        if(selectedAction>=13){halt("Navigation-only routine. Use approved mission help.");return;}
         if(selectedAction==12){smart=true;pendingName=pendingKey.equals("action-12")?pendingName:"";}
         if(points.isEmpty()||!inGame()||!geometryMatches()){halt("Select and record a routine in its saved layout first");return;}
         ArrayList<int[]> templates=new ArrayList<>();for(PointF p:points)templates.add(learned.get(visualKey(p)));
