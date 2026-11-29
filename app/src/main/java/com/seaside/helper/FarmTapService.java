@@ -23,7 +23,7 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<int[]> runVisuals=new ArrayList<>();
     private final ArrayList<PointF> autoAnchors=new ArrayList<>();
     private final ArrayList<int[]> autoAnchorSamples=new ArrayList<>();
-    private boolean autoPass=false;
+    private boolean autoPass=false, familyRun=false, panelAdvanced=false;
     private int autoHits,autoSkips,cycleHits,autoRounds=1,autoChanged,autoUnconfirmed,autoPreviewCount;
     private final java.util.HashSet<Integer> attemptedAuto=new java.util.HashSet<>();
     private final ArrayList<Integer> autoActions=new ArrayList<>();
@@ -298,6 +298,8 @@ public class FarmTapService extends AccessibilityService {
         if(recordedRotation!=-1&&!geometryMatches()){
             if(!geometryNotice){diagnostic("Display geometry changed; saved positions preserved");stop();removeRecorder();geometryNotice=true;}
         }else geometryNotice=false;
+        if(panel!=null&&panelAdvanced!=FamilyAccess.advanced()){stop();removeRecorder();hidePanel();compact=true;}
+        if(recorder!=null&&!FamilyAccess.advanced()){stop();removeRecorder();}
         if(panel==null&&recorder==null&&!capturing)showPanel();
         updateStatus();
     }
@@ -313,9 +315,47 @@ public class FarmTapService extends AccessibilityService {
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         p.gravity=gravity;return p;
     }
-    private Button btn(String label,Runnable action){Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setMinHeight(0);b.setMinimumHeight(dp(40));b.setPadding(dp(4),0,dp(4),0);b.setOnClickListener(v->action.run());return b;}
+    private Button btn(String label,Runnable action){Button b=new Button(this);b.setText(label);b.setTextSize(12);b.setMinHeight(0);b.setMinimumHeight(dp(40));b.setPadding(dp(4),0,dp(4),0);b.setOnClickListener(v->{if(panelAdvanced&&!FamilyAccess.advanced()){stop();removeRecorder();hidePanel();compact=true;showPanel();return;}action.run();});return b;}
+    private void showFamilyPanel(){
+        panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(6),dp(5),dp(6),dp(5));panel.setBackgroundColor(Color.rgb(25,65,49));
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);status.setMaxWidth(dp(300));status.setMaxLines(3);panel.addView(status);
+        LinearLayout buttons=new LinearLayout(this);
+        Button help=btn("Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
+        Button stop=btn("STOP",()->{halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
+        buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
+        try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
+        updateStatus();
+    }
+    private void startFamilyHelp(){
+        if(running||capturing||recorder!=null)return;
+        if(!FamilyAccess.helpReady()){halt("Ask a grown-up to approve farm help first.");return;}
+        if(!inGame()||!geometryMatches()||Build.VERSION.SDK_INT<30||dialogWarning()||autoAnchors.size()!=2){halt("Ask a grown-up to check the farm setup.");return;}
+        ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
+        for(int a:new int[]{0,2})for(PointF q:actionPoints.get(a)){
+            int[] sample=learned.get(visualKey(a,q));if(!usefulSample(sample)||overlapsPanel(q,dp(26)))continue;
+            boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-q.x,anchor.y-q.y)<dp(65))near=true;
+            for(PointF old:seq)if(Math.hypot(old.x-q.x,old.y-q.y)<dp(12))near=true;
+            if(!near&&seq.size()<30){seq.add(new PointF(q.x,q.y));samples.add(sample.clone());actions.add(a);}
+        }
+        if(seq.isEmpty()){halt("No learned farm jobs. Ask a grown-up.");return;}
+        stop();final int preview=generation;
+        safetyMessage="Looking for ready crops and products…";updateStatus();
+        capture(b->{
+            if(preview!=generation||!inGame()||!geometryMatches())return;
+            if(dialogWarning()||!autoSceneMatches(b)){halt("Farm view changed. Ask a grown-up.");return;}
+            int matches=0;for(int i=0;i<seq.size();i++)if(visualMatch(samples.get(i),visualSample(b,seq.get(i))))matches++;
+            if(matches==0){halt("Nothing ready in the learned spots yet.");return;}
+            if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
+            stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
+            runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
+            runName="Family help";running=true;editing=false;index=0;completed=0;rounds=1;autoDeadline=SystemClock.elapsedRealtime()+120000;
+            int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
+        });
+    }
     private void showPanel(){
         if(panel!=null||!inGame())return;
+        panelAdvanced=FamilyAccess.advanced();
+        if(!panelAdvanced){showFamilyPanel();return;}
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(5),dp(4),dp(5),dp(4));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(12);status.setMaxWidth(dp(310));status.setMaxLines(3);panel.addView(status);
         if(!compact){
@@ -352,6 +392,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping your farm… "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?"Ready! Tap Help my farm.":"Ask a grown-up to set up farm help.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
@@ -542,7 +583,7 @@ public class FarmTapService extends AccessibilityService {
         if(sent){autoHits++;cycleHits++;}else autoSkips++;
         if(++index>=runPoints.size()){
             completed++;index=0;
-            if(completed>=rounds||cycleHits==0){halt("Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
+            if(completed>=rounds||cycleHits==0){halt(familyRun?"Farm help finished. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
             cycleHits=0;updateStatus();main.postDelayed(()->step(token),15000);return;
         }
         updateStatus();main.postDelayed(()->step(token),Math.max(1200,delay));
@@ -694,6 +735,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void step(int run){
         if(!running||generation!=run)return;
+        if(!familyRun&&!FamilyAccess.advanced()){halt("Grown-up setup has locked.");hidePanel();showPanel();return;}
         if(!inGame()||!geometryMatches()){halt("Game view or display geometry changed");refresh();return;}
         if(autoPass&&SystemClock.elapsedRealtime()>=autoDeadline){halt("Auto time limit reached");return;}
         PointF p=runPoints.get(index);
@@ -734,6 +776,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void tap(int run,PointF p){
         if(!running||generation!=run)return;
+        if(!familyRun&&!FamilyAccess.advanced()){halt("Grown-up setup has locked.");return;}
         if(!inGame()||!geometryMatches()||dialogWarning()||(autoPass&&SystemClock.elapsedRealtime()>=autoDeadline)){halt("Screen changed or session expired — stopped");return;}
         if(panel!=null){int[] q=new int[2];panel.getLocationOnScreen(q);if(p.x>=q[0]&&p.x<q[0]+panel.getWidth()&&p.y>=q[1]&&p.y<q[1]+panel.getHeight()){halt("Saved spot overlaps controls; move the panel");return;}}
         Path path=new Path();path.moveTo(p.x,p.y);
@@ -749,7 +792,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}
