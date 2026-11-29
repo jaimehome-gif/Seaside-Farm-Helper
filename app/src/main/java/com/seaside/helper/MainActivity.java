@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 3.0");
+        title.setText("Seaside Farm Helper 3.1");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
         });root.addView(names);
         Button tools=new Button(this);tools.setText("Farm tools · reminders · backup");
         tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders"},(d,i)->{
-            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Open Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old visual samples must be learned again for 3.0. Smart on checks learned spots before replay. Scan searches for similar targets at the current zoom. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Open Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. Smart on checks learned spots before replay. Scan searches for similar targets at the current zoom. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
             else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else manageReminders();
         }).show());root.addView(tools);
         web = new WebView(this);
@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.0 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.1 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
