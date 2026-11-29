@@ -21,16 +21,16 @@ public class MainActivity extends Activity {
         root.setPadding(12, 12, 12, 0);
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 2.1");
+        title.setText("Seaside Farm Helper 2.2");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);
-        info.setText("Open the game for Harvest, Plant and Collect buttons. Set up each action once per session. Never record purchase buttons. External automation may violate game rules.");
+        info.setText("Open the game for seven saved routines. Choose Edit / Run to set up spots. Review the farm view and press the action twice to run. Never record purchase buttons. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
         settingsButton.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); root.addView(settingsButton);
-        Button launch = new Button(this); launch.setText("OPEN GAME · HARVEST / PLANT / COLLECT");
+        Button launch = new Button(this); launch.setText("OPEN GAME · FARM ROUTINES");
         launch.setOnClickListener(v -> {
             Intent game = getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
