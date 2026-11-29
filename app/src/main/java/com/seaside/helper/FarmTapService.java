@@ -26,6 +26,7 @@ public class FarmTapService extends AccessibilityService {
     private boolean autoPass=false, familyRun=false, panelAdvanced=false;
     private MissionGoal runningMission,lastMission;
     private ScreenContext lastScreen;
+    private String iconReport="";
     private boolean readingText=false,missionReturn=false;
     private int textSerial=0;
     private com.google.mlkit.vision.text.TextRecognizer textReader;
@@ -375,7 +376,7 @@ public class FarmTapService extends AccessibilityService {
     private void readScreenText(java.util.function.Consumer<java.util.ArrayList<MissionGoal>> callback){
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){callback.accept(null);return;}
         final int token=generation,request=++textSerial;
-        lastScreen=null;readingText=true;
+        lastScreen=null;iconReport="";readingText=true;
         final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,15000);
         capture(b->{
@@ -402,6 +403,7 @@ public class FarmTapService extends AccessibilityService {
                             for(String label:labels){MissionGoal g=MissionGoal.readProgress(label);if(g!=null&&seen.add(g.key())&&result.size()<20)result.add(g);}
                         }
                         lastScreen=ScreenContext.read(lines,picture.getWidth(),picture.getHeight());
+                        if(lastScreen.kind==ScreenContext.Kind.HELICOPTER||lastScreen.kind==ScreenContext.Kind.KITCHEN)iconReport=readProductIcons(picture,lines,lastScreen.kind);
                         if(!lastScreen.mayReadMission()){callback.accept(new ArrayList<>());return;}
                         for(MissionGoal g:MissionRows.read(lines,picture.getWidth(),picture.getHeight()))if(seen.add(g.key())&&result.size()<20)result.add(g);
                         callback.accept(result);
@@ -432,13 +434,104 @@ public class FarmTapService extends AccessibilityService {
             },1200);
         });
     }
+    private boolean iconContext(ScreenContext.Kind kind){return kind==ScreenContext.Kind.HELICOPTER||kind==ScreenContext.Kind.KITCHEN;}
+    private ArrayList<ProductIcons.Sample> iconLibrary(ScreenContext.Kind kind){
+        ArrayList<ProductIcons.Sample> result=new ArrayList<>();
+        try{
+            org.json.JSONArray rows=new org.json.JSONArray(saved.getString("icons-v1-"+kind.name(),"[]"));
+            for(int i=0;i<Math.min(rows.length(),100);i++){
+                org.json.JSONObject row=rows.getJSONObject(i);
+                String name=row.getString("name");org.json.JSONArray v=row.getJSONArray("sample");
+                if(!ProductIcons.validName(name)||v.length()!=64)continue;
+                int[] values=new int[64];for(int j=0;j<64;j++)values[j]=v.getInt(j);
+                if(ProductIcons.useful(values))result.add(new ProductIcons.Sample(name,values));
+            }
+        }catch(Exception e){result.clear();}
+        return result;
+    }
+    private void teachIcon(){
+        if(!FamilyAccess.advanced()||running||capturing||readingText||recorder!=null)return;
+        stop();safetyMessage="Reading icon panel…";updateStatus();
+        readScreenText(rows->{
+            if(!FamilyAccess.advanced()||rows==null||lastScreen==null||!iconContext(lastScreen.kind)){halt("Open a readable Helicopter Order or Kitchen panel first.");return;}
+            final ScreenContext.Kind kind=lastScreen.kind;
+            final int token=generation;
+            EditText name=new EditText(this);name.setSingleLine();name.setHint("Exact product name");name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+            android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Teach product picture")
+              .setMessage("Check the item name in the game first. Teach only a clear, full-colour product picture above its quantity, never a purchase button. This is a read-only label.")
+              .setView(name).setNegativeButton("Cancel",null).setPositiveButton("Select picture",(d,w)->{
+                String label=name.getText().toString().trim();
+                if(!FamilyAccess.advanced()||generation!=token||!ProductIcons.validName(label))return;
+                main.postDelayed(()->{if(FamilyAccess.advanced()&&generation==token&&inGame())pickIcon(kind,label);},500);
+              }).create();
+            if(dialog.getWindow()!=null)dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
+            try{dialog.show();}catch(RuntimeException e){halt("Unable to open icon label dialog.");}
+        });
+    }
+    private void pickIcon(ScreenContext.Kind kind,String label){
+        if(!FamilyAccess.advanced()||running||capturing||recorder!=null||!inGame())return;
+        stop();hidePanel();final int token=generation;final Point size=dimensions();final int rot=rotation();
+        View picker=new View(this){
+            final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c){paint.setColor(Color.rgb(25,65,49));c.drawRect(0,0,getWidth(),dp(64),paint);paint.setColor(Color.WHITE);paint.setTextSize(dp(14));c.drawText("Tap centre of "+label,dp(8),dp(22),paint);c.drawText("Tap here to cancel",dp(8),dp(48),paint);}
+        };
+        recorder=picker;
+        picker.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){removeRecorder();showPanel();return true;}
+            if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;
+            float x=e.getRawX(),y=e.getRawY();removeRecorder();compact=true;showPanel();
+            if(y<dp(70)||x<dp(25)||x>=size.x-dp(25)||y>=size.y-dp(25)||!FamilyAccess.advanced()||!inGame()||rot!=rotation()||!size.equals(dimensions()))return true;
+            PointF q=new PointF(x,y);
+            main.postDelayed(()->{
+                if(token!=generation||!FamilyAccess.advanced()||!inGame()||rot!=rotation()||!size.equals(dimensions()))return;
+                capture(b->{
+                    if(token!=generation||!FamilyAccess.advanced()||!inGame()||b==null||overlapsPanel(q,dp(26)))return;
+                    int[] sample=sampleAt(b,Math.round(x),Math.round(y),dp(24));
+                    if(!ProductIcons.useful(sample)){halt("Choose a clearer product picture.");return;}
+                    ArrayList<ProductIcons.Sample> library=iconLibrary(kind);
+                    if(library.size()>=100){halt("Icon library full. Clear it in Setup before adding more.");return;}
+                    library.add(new ProductIcons.Sample(label,sample));
+                    try{org.json.JSONArray list=new org.json.JSONArray();for(ProductIcons.Sample item:library){org.json.JSONArray values=new org.json.JSONArray();for(int c:item.pixels)values.put(c);list.put(new org.json.JSONObject().put("name",item.name).put("sample",values));}
+                        saved.edit().putString("icons-v1-"+kind.name(),list.toString()).apply();halt("Saved visual example: "+label);
+                    }catch(Exception ex){halt("Could not save icon.");}
+                });
+            },500);return true;
+        });
+        try{wm.addView(picker,params(-1,-1,Gravity.TOP|Gravity.LEFT));}catch(RuntimeException ex){recorder=null;showPanel();}
+    }
+    private String readProductIcons(Bitmap picture,ArrayList<MissionRows.Line> lines,ScreenContext.Kind kind){
+        ArrayList<ProductIcons.Sample> library=iconLibrary(kind);
+        if(library.isEmpty())return "No taught product pictures for this panel.";
+        ArrayList<String> findings=new ArrayList<>();
+        java.util.regex.Pattern count=java.util.regex.Pattern.compile("^(\\d{1,9})\\s*/\\s*(\\d{1,9})$");
+        for(MissionRows.Line line:lines){
+            if(!line.valid(picture.getWidth(),picture.getHeight())||findings.size()>=8)continue;
+            java.util.regex.Matcher m=count.matcher(line.text);if(!m.matches())continue;
+            int available=Integer.parseInt(m.group(1)),required=Integer.parseInt(m.group(2));if(required<=0||available>=required)continue;
+            int x=(line.left+line.right)/2;
+            ArrayList<int[]> candidates=new ArrayList<>();
+            for(int dx:new int[]{-6,0,6})for(int dy:new int[]{28,36,44,52,60,68,76}){
+                PointF q=new PointF(x+dp(dx),line.top-dp(dy));
+                if(overlapsPanel(q,dp(26)))continue;
+                int[] sample=sampleAt(picture,Math.round(q.x),Math.round(q.y),dp(24));
+                if(ProductIcons.useful(sample))candidates.add(sample);
+            }
+            String name=ProductIcons.identify(library,candidates);
+            if(name!=null)findings.add("Possible "+name+": "+(required-available)+" missing ("+available+"/"+required+")");
+        }
+        return findings.isEmpty()?"No confident named shortage candidates.":android.text.TextUtils.join("\n",findings);
+    }
+    private void clearIcons(){
+        if(!FamilyAccess.advanced()||running||capturing||readingText)return;
+        stop();saved.edit().remove("icons-v1-HELICOPTER").remove("icons-v1-KITCHEN").apply();halt("Local icon examples cleared.");
+    }
     private void inspectScreen(){
         if(running||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
         stop();safetyMessage="Reading the current screen…";updateStatus();
         readScreenText(rows->{
             if(rows==null||lastScreen==null){halt("Could not read this screen. Ask a grown-up.");return;}
-            halt(lastScreen.summary());Toast.makeText(this,lastScreen.summary(),Toast.LENGTH_LONG).show();
+            String report=lastScreen.summary()+(iconReport.isEmpty()?"":"\n"+iconReport);halt(report);Toast.makeText(this,report,Toast.LENGTH_LONG).show();
         });
     }
     private void readMissions(){
@@ -573,6 +666,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout missionRow=new LinearLayout(this);missionRow.addView(btn("Mission setup",()->{if(!running&&!capturing){stop();selectedAction=12;points=actionPoints.get(12);page=2;editing=true;smart=true;hidePanel();showPanel();}}));missionRow.addView(btn("Read missions",this::readMissions));setup.addView(missionRow);
         LinearLayout tagRow=new LinearLayout(this);tagRow.addView(btn("Label item",this::tagItem));tagRow.addView(btn("Check progress",this::checkMissionProgress));setup.addView(tagRow);
         LinearLayout screenRow=new LinearLayout(this);screenRow.addView(btn("Read screen",this::inspectScreen));setup.addView(screenRow);
+        LinearLayout iconsRow=new LinearLayout(this);iconsRow.addView(btn("Teach icon",this::teachIcon));iconsRow.addView(btn("Clear icons",this::clearIcons));setup.addView(iconsRow);
         panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(dp(295),Math.max(dp(100),dimensions().y/2))));
         }
         LinearLayout row3=new LinearLayout(this);
