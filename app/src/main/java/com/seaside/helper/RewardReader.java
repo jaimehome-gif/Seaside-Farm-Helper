@@ -20,6 +20,6 @@ final class RewardReader {
         return new ArrayList<>(out);
     }
     static boolean eligible(ScreenContext.Kind kind){
-        return kind==ScreenContext.Kind.MISSION||kind==ScreenContext.Kind.DAILY_QUEST||kind==ScreenContext.Kind.ARCHIVE;
+        return kind==ScreenContext.Kind.MISSION||kind==ScreenContext.Kind.DAILY_QUEST||kind==ScreenContext.Kind.ARCHIVE||kind==ScreenContext.Kind.REWARDS;
     }
 }
