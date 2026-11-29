@@ -28,6 +28,8 @@ public class FarmTapService extends AccessibilityService {
     private ScreenContext lastScreen;
     private String iconReport="",rewardReport="",nextReport="";
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
+    private boolean freeRewardMode;
+    private String freeResourceReport="";
     private boolean semanticTreeComplete;
     private ArrayList<MissionRows.Line> semanticLines=new ArrayList<>();
     private final ArrayList<MissionGoal> semanticGoals=new ArrayList<>();
@@ -348,6 +350,7 @@ public class FarmTapService extends AccessibilityService {
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
         LinearLayout checkRow=new LinearLayout(this);Button progress=btn("Check mission",this::checkMissionProgress);progress.setMinimumHeight(dp(44));checkRow.addView(progress);Button inspect=btn("Read screen",this::inspectScreen);inspect.setMinimumHeight(dp(44));checkRow.addView(inspect);panel.addView(checkRow);
+        LinearLayout freeRow=new LinearLayout(this);Button free=btn("Free rewards",()->recogniseWithoutSetup(true));free.setMinimumHeight(dp(48));freeRow.addView(free);panel.addView(freeRow);
         try{wm.addView(panel,params(-2,-2,(bottom?Gravity.BOTTOM:Gravity.TOP)|Gravity.CENTER_HORIZONTAL));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
     }
@@ -387,7 +390,7 @@ public class FarmTapService extends AccessibilityService {
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){callback.accept(null);return;}
         final int token=generation,request=++textSerial;
         final Rect overlay=new Rect();if(panel!=null){int[] p=new int[2];panel.getLocationOnScreen(p);overlay.set(p[0],p[1],p[0]+panel.getWidth(),p[1]+panel.getHeight());}
-        lastScreen=null;iconReport="";rewardReport="";nextReport="";semanticTextSafe=false;semanticLines.clear();readingText=true;
+        lastScreen=null;iconReport="";rewardReport="";nextReport="";freeResourceReport="";semanticTextSafe=false;semanticLines.clear();readingText=true;
         final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,15000);
         capture(b->{
@@ -417,6 +420,7 @@ public class FarmTapService extends AccessibilityService {
                         semanticLines=new ArrayList<>(lines);semanticWidth=picture.getWidth();semanticHeight=picture.getHeight();
                         semanticTextSafe=AutonomousJob.safeScreen(lastScreen,lines,semanticWidth,semanticHeight);
                         nextReport=FarmNext.report(lastScreen,lines,picture.getWidth(),picture.getHeight());
+                        freeResourceReport=String.join("\n",FreeResources.observations(lastScreen,lines,semanticWidth,semanticHeight));
                         if(RewardReader.eligible(lastScreen.kind))rewardReport=android.text.TextUtils.join("\n",RewardReader.read(lines,picture.getWidth(),picture.getHeight()));
                         if(lastScreen.kind==ScreenContext.Kind.HELICOPTER||lastScreen.kind==ScreenContext.Kind.KITCHEN)iconReport=readProductIcons(picture,lines,lastScreen.kind);
                         if(!lastScreen.mayReadMission()){callback.accept(new ArrayList<>());return;}
@@ -540,11 +544,12 @@ public class FarmTapService extends AccessibilityService {
         if(!FamilyAccess.advanced()||running||capturing||readingText)return;
         stop();saved.edit().remove("icons-v1-HELICOPTER").remove("icons-v1-KITCHEN").apply();halt("Local icon examples cleared.");
     }
-    private void recogniseWithoutSetup(){
+    private void recogniseWithoutSetup(){recogniseWithoutSetup(false);}
+    private void recogniseWithoutSetup(boolean rewardsOnly){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+180000;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
-        safetyMessage="Looking for ready farm jobs…";updateStatus();
+        stop();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+180000;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
+        safetyMessage=freeRewardMode?"Looking for earned free rewards…":"Looking for ready farm jobs…";updateStatus();
         semanticScan(generation,null);
     }
     // Never generate coordinate taps. A game-owned clickable node must have an exact
@@ -613,7 +618,7 @@ public class FarmTapService extends AccessibilityService {
             semanticReadRetries=0;
             if(!semanticTextSafe||dialogWarning()){
                 String report=FirstLook.describe(lastScreen,rows,iconReport,rewardReport)+(nextReport.isEmpty()?"":"\n"+nextReport);
-                halt(semanticChanges+" changed controls; stopped on an unverified screen. "+report);return;
+                halt(semanticChanges+" changed controls; stopped on an unverified screen. "+report+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
             }
             if(lastScreen.kind==ScreenContext.Kind.MISSION){semanticGoals.clear();semanticGoals.addAll(rows);}
             ArrayList<ReadyNode> candidates=readyNodes();
@@ -630,19 +635,19 @@ public class FarmTapService extends AccessibilityService {
             if(semanticChanges>=20){halt("Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.");return;}
             ReadyNode target=null;
             final String previousLabel=previous==null?null:previous.label;
-            candidates.sort(java.util.Comparator.comparingInt(n->AutonomousJob.priority(n.label,previousLabel,semanticGoals)));
+            candidates.sort(java.util.Comparator.comparingInt(n->freeRewardMode?FreeResources.priority(n.label):AutonomousJob.priority(n.label,previousLabel,semanticGoals)));
             for(ReadyNode n:candidates){
-                if(semanticAttempted.contains(n.key))continue;
+                if(semanticAttempted.contains(n.key)||(freeRewardMode&&!FreeResources.inRewardMode(n.label)))continue;
                 int same=0;for(ReadyNode other:candidates)if(n.key.equals(other.key)||Rect.intersects(n.bounds,other.bounds))same++;
                 if(same==1){target=n;break;}
             }
             if(target==null){
-                if(semanticChanges==0&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
+                if(!freeRewardMode&&semanticChanges==0&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
                     stop();startFamilyHelp(null,true);return;
                 }
                 if(semanticIdle++<2){safetyMessage="Waiting for ready jobs…";updateStatus();main.postDelayed(()->semanticScan(token,null),5000);return;}
                 String report=semanticChanges>0?"Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.":"No verified ready game controls found. No actions sent.";
-                halt(report+(nextReport.isEmpty()?"":"\n"+nextReport));return;
+                halt(report+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
             }
             semanticIdle=0;
             final ReadyNode selected=target;
@@ -671,7 +676,7 @@ public class FarmTapService extends AccessibilityService {
         stop();safetyMessage="Reading the current screen…";updateStatus();
         readScreenText(rows->{
             if(rows==null||lastScreen==null){halt("Could not read this screen.");return;}
-            String report=lastScreen.summary()+(iconReport.isEmpty()?"":"\n"+iconReport)+(rewardReport.isEmpty()?"":"\n"+rewardReport+" — review in game.")+(nextReport.isEmpty()?"":"\n"+nextReport);halt(report);Toast.makeText(this,report,Toast.LENGTH_LONG).show();
+            String report=lastScreen.summary()+(iconReport.isEmpty()?"":"\n"+iconReport)+(rewardReport.isEmpty()?"":"\n"+rewardReport+" — review in game.")+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport);halt(report);Toast.makeText(this,report,Toast.LENGTH_LONG).show();
         });
     }
     private void readMissions(){
@@ -1251,7 +1256,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){semanticRun=false;semanticAttempted.clear();if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;runningCoin=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){freeRewardMode=false;semanticRun=false;semanticAttempted.clear();if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;runningCoin=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();if(textReader!=null){textReader.close();textReader=null;}removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}

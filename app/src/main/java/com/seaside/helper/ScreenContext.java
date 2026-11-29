@@ -22,9 +22,10 @@ final class ScreenContext {
         else if(labels.contains("refresh all orders!")||labels.contains("daily orders")||labels.contains("order board"))k=Kind.ORDER;
         else if(labels.contains("trade voyage")||labels.contains("trade")&&lines.stream().anyMatch(t->t.startsWith("skip:")))k=Kind.TRADE;
         else if(labels.contains("kitchen")||labels.contains("fork needed")||labels.contains("make")&&lines.stream().anyMatch(t->t.startsWith("you have:")))k=Kind.KITCHEN;
+        else if(labels.contains("mystery store"))k=Kind.SHOP;
         else if(labels.contains("crops")&&(labels.contains("farm aides")||labels.contains("consumables"))||labels.contains("animals")&&labels.contains("machines")&&labels.contains("farm aides"))k=Kind.SHOP;
         else if(lines.stream().anyMatch(t->t.startsWith("fish harvested:"))||labels.contains("best catch:")&&labels.contains("biggest catch:"))k=Kind.FISHING;
-        else if(labels.contains("achievements")||labels.contains("gallery")||labels.contains("fish book")||labels.contains("level up"))k=Kind.REWARDS;
+        else if(labels.contains("achievements")||labels.contains("gallery")||labels.contains("fish book")||labels.contains("level up")||labels.contains("daily login rewards")||labels.contains("daily login")||labels.contains("daily rewards")||labels.contains("country club")||labels.contains("lighthouse rewards")||labels.contains("pet chest rewards")||labels.contains("helicopter rewards"))k=Kind.REWARDS;
         else if(labels.contains("seaside pass"))k=Kind.PASS;
         else if(labels.contains("daily quests")||labels.contains("daily quest"))k=Kind.DAILY_QUEST;
         else if(labels.contains("special mission archive")||lines.stream().anyMatch(t->t.startsWith("finish all parts of mission")))k=Kind.ARCHIVE;

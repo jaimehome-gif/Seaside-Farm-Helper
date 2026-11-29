@@ -29,11 +29,11 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.26");
+        title.setText("My Farm Helper 3.27");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
-        info.setText("Open the game and tap Farm everything. Experimental automatic mode uses verified game controls, including explicitly free stocked jobs. STOP ends the session. Purchases are excluded. External automation may violate game rules.");
+        info.setText("Open the game and tap Farm everything. Experimental automatic mode uses verified game controls, including explicitly free stocked jobs. Tap Free rewards for earned resources first. Exchanges and gift codes require manual review. STOP ends the session. Purchases are excluded. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");

@@ -12,7 +12,7 @@ final class AutonomousJob {
     private static final Pattern FEED=Pattern.compile("^feed (?:cow|hen|chicken|sheep|bee) (?:with owned feed|from stock) free$");
     private static final Pattern PRODUCE=Pattern.compile("^produce (?:cheese|flour|bread|yogurt|butter|juice|jam) (?:with owned ingredients|from stock) free$");
     private static final Pattern REWARD=Pattern.compile("^(?:claim free|collect earned) [1-9][0-9]{0,8} (?:coins?|rc|ranch cash|xp)(?: free)?$");
-    private static final Pattern DANGER=Pattern.compile("\\b(?:buy|purchase|purchases|spend|payment|shop|store|sale|offer|confirm|upgrade|sell|trade|fertilise|fertilize|speed up|skip|unlock|premium|advertisement|watch ad|watch video|real money|insufficient|connection lost|network error|subscription|subscribe|cost|price|pay|paid)\\b");
+    private static final Pattern DANGER=Pattern.compile("\\b(?:buy|purchase|purchases|spend|payment|shop|store|sale|offer|confirm|upgrade|sell|trade|fertilise|fertilize|speed up|skip|unlock|premium|advertisement|watch ad|watch video|real money|insufficient|connection lost|network error|subscription|subscribe|cost|price|pay|paid|exchange|redeem|top up|top-up)\\b");
     static String norm(CharSequence s){return s==null?"":s.toString().trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");}
     static boolean danger(CharSequence s){return DANGER.matcher(norm(s)).find();}
     static Kind kind(String raw){
@@ -22,10 +22,10 @@ final class AutonomousJob {
         if(PLANT.matcher(s).matches())return Kind.PLANT;
         if(FEED.matcher(s).matches())return Kind.FEED;
         if(PRODUCE.matcher(s).matches())return Kind.PRODUCE;
-        if(REWARD.matcher(s).matches())return Kind.REWARD;
+        if(REWARD.matcher(s).matches()||FreeResources.reward(s))return Kind.REWARD;
         if(s.equals("start free fishing with owned bait")||s.equals("collect caught fish free"))return Kind.FISH;
         if(s.equals("deliver stocked order free"))return Kind.ORDER;
-        if(s.equals("open missions")||s.equals("open daily orders")||s.equals("open fishing")||s.equals("open rewards"))return Kind.OPEN;
+        if(FreeResources.navigation(s)||s.equals("open missions")||s.equals("open daily orders")||s.equals("open fishing")||s.equals("open rewards"))return Kind.OPEN;
         if(s.equals("return to farm"))return Kind.RETURN;
         return null;
     }
@@ -92,7 +92,7 @@ final class AutonomousJob {
         }
         switch(k){
             case HARVEST:case COLLECT:return k==kind(previous)?1:0;
-            case REWARD:return 2;
+            case REWARD:return -10+FreeResources.priority(label);
             case PLANT:case FEED:case PRODUCE:return k==kind(previous)?4:3;
             case FISH:case ORDER:return 5;
             case RETURN:return 6;
