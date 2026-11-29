@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.12");
+        title.setText("My Farm Helper 3.13");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -168,7 +168,7 @@ public class MainActivity extends Activity {
           }).show();
     }
     private String pendingBackup;
-    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1","seaside-claim-board-v1","seaside-cycle-plans-v1","seaside-missions-v1"};
+    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1","seaside-claim-board-v1","seaside-cycle-plans-v1","seaside-missions-v1","seaside-money-v1"};
     private static final String[] PROFILE_PREFIX={"","Island_","Cloud_"};
     private static final int MAX_BACKUP=2*1024*1024;
     private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.12 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.13 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
