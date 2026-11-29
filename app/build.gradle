@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.seaside.helper'
  compileSdk 35
- defaultConfig { applicationId 'com.seaside.helper'; minSdk 26; targetSdk 35; versionCode 29; versionName '3.14' }
+ defaultConfig { applicationId 'com.seaside.helper'; minSdk 26; targetSdk 35; versionCode 30; versionName '3.15' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 

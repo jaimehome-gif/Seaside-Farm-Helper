@@ -197,10 +197,10 @@ public class MainActivity extends Activity {
         if(!FamilyAccess.advanced())return;
         if(!tapServiceEnabled()){note("Enable tap controls and train the farm first.");return;}
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
-        TextView text=new TextView(this);text.setText("Choose the farm and trained, already-stocked jobs. Harvest and Collect are always included. Stay nearby; visual checks cannot guarantee purchase or reward detection.");fields.addView(text);
+        TextView text=new TextView(this);text.setText("Choose a farm and optionally approve all trained, already-stocked jobs in one go. Harvest and Collect are included. Auto farm prioritises ready targets across the approved job types. Stay nearby; no purchases or reward claiming. Visual checks are not proof of success.");fields.addView(text);
         Spinner farm=new Spinner(this);farm.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Seaside","Island","Cloud"}));fields.addView(farm);
         CheckBox plant=new CheckBox(this),feed=new CheckBox(this),restock=new CheckBox(this);
-        plant.setText("Plant saved crops");feed.setText("Feed animals");restock.setText("Restock machines");fields.addView(plant);fields.addView(feed);fields.addView(restock);
+        plant.setText("Plant saved crops");feed.setText("Feed animals");restock.setText("Restock machines");CheckBox all=new CheckBox(this);all.setText("All trained farm jobs (already-stocked only)");fields.addView(all);fields.addView(plant);fields.addView(feed);fields.addView(restock);all.setOnCheckedChangeListener((button,checked)->{plant.setChecked(checked);feed.setChecked(checked);restock.setChecked(checked);});
         new android.app.AlertDialog.Builder(this).setTitle("Approve one farm session")
           .setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
             Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);

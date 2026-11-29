@@ -335,7 +335,7 @@ public class FarmTapService extends AccessibilityService {
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(6),dp(5),dp(6),dp(5));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(14);status.setMaxWidth(dp(300));status.setMaxLines(3);panel.addView(status);
         LinearLayout buttons=new LinearLayout(this);
-        Button help=btn(FamilyAccess.coinJob()?"Prepare coin job":FamilyAccess.mission()!=null?"Help my mission":"Help my farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
+        Button help=btn(FamilyAccess.coinJob()?"Prepare coin job":FamilyAccess.mission()!=null?"Help my mission":"Auto farm",this::startFamilyHelp);help.setTextSize(16);help.setMinimumHeight(dp(52));buttons.addView(help);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});stop.setTextSize(16);stop.setMinimumHeight(dp(52));stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);buttons.addView(stop);
         buttons.addView(btn(bottom?"Up":"Down",()->{if(!running&&!capturing){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(buttons);
         LinearLayout checkRow=new LinearLayout(this);Button progress=btn("Check mission",this::checkMissionProgress);progress.setMinimumHeight(dp(44));checkRow.addView(progress);Button inspect=btn("Read screen",this::inspectScreen);inspect.setMinimumHeight(dp(44));checkRow.addView(inspect);panel.addView(checkRow);
@@ -584,7 +584,7 @@ public class FarmTapService extends AccessibilityService {
             int[] sample=learned.get(visualKey(a,q));if(!usefulSample(sample)||overlapsPanel(q,dp(26)))continue;
             boolean near=false;for(PointF anchor:autoAnchors)if(Math.hypot(anchor.x-q.x,anchor.y-q.y)<dp(65))near=true;
             for(int i=0;i<seq.size();i++)if(actions.get(i)==a&&Math.hypot(seq.get(i).x-q.x,seq.get(i).y-q.y)<dp(12))near=true;
-            if(!near&&seq.size()<50){seq.add(new PointF(q.x,q.y));samples.add(sample.clone());actions.add(a);}
+            if(!near){seq.add(new PointF(q.x,q.y));samples.add(sample.clone());actions.add(a);}
         }
         if(seq.isEmpty()){halt("No learned farm jobs. Ask a grown-up.");return;}
         stop();final int preview=generation;
@@ -593,12 +593,14 @@ public class FarmTapService extends AccessibilityService {
             if(preview!=generation||!inGame()||!geometryMatches())return;
             if(dialogWarning()){halt("Farm view changed. Ask a grown-up.");return;}
             if(!autoSceneMatches(b)){if(b!=null&&mission!=null&&returnApproved&&allowNavigation){navigateToFarm(mission);return;}halt("Farm view changed. Ask a grown-up.");return;}
-            int matches=0;for(int i=0;i<seq.size();i++)if(visualMatch(samples.get(i),visualSample(b,seq.get(i))))matches++;
-            if(matches==0){halt("Nothing ready in the learned spots yet.");return;}
+            ArrayList<Boolean> ready=new ArrayList<>();for(int i=0;i<seq.size();i++)ready.add(visualMatch(samples.get(i),visualSample(b,seq.get(i))));
+            java.util.List<Integer> order=FarmQueue.select(actions,ready,50);
+            boolean hasReady=false;for(int i:order)if(ready.get(i))hasReady=true;
+            if(!hasReady){halt("Nothing ready in the learned spots yet.");return;}
             if(!FamilyAccess.consumeHelp()){halt("Ask a grown-up to approve farm help again.");return;}
             stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
-            runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
-            runningCoin=coinJob;runningMission=mission;missionReturn=returnApproved;if(mission!=null&&!coinJob)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=coinJob?"Coin preparation":mission==null?"Family help":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
+            runPoints.clear();runVisuals.clear();autoActions.clear();for(int i:order){runPoints.add(seq.get(i));runVisuals.add(samples.get(i));autoActions.add(actions.get(i));}
+            runningCoin=coinJob;runningMission=mission;missionReturn=returnApproved;if(mission!=null&&!coinJob)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=coinJob?"Coin preparation":mission==null?"Auto farm":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
@@ -678,7 +680,7 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
-        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Help my farm."):"Ask a grown-up to set up farm help.");return;}
+        if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Prepare coin job.":FamilyAccess.mission()!=null?"Ready! Tap Help my mission.":"Ready! Tap Auto farm."):"Ask a grown-up to set up farm help.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+autoRounds+" pass(es)");
         if(smartButton!=null){smartButton.setText(smart?"Smart on":"Smart off");smartButton.setEnabled(!running&&!capturing);}
@@ -872,7 +874,7 @@ public class FarmTapService extends AccessibilityService {
         if(runningMission!=null&&autoHits>=missionTapLimit){finishMission(token);return;}
         if(++index>=runPoints.size()){
             completed++;index=0;
-            if(completed>=rounds||cycleHits==0){if(runningMission!=null){finishMission(token);return;}halt(familyRun?"Farm help finished. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
+            if(completed>=rounds||cycleHits==0){if(runningMission!=null){finishMission(token);return;}halt(familyRun?"Farm help finished: "+autoChanged+" visible changes, "+autoUnconfirmed+" unconfirmed. Check your farm!":"Auto finished: "+autoHits+" taps, "+autoChanged+" visual changes, "+autoUnconfirmed+" unconfirmed, "+autoSkips+" skipped");return;}
             cycleHits=0;updateStatus();main.postDelayed(()->step(token),15000);return;
         }
         updateStatus();main.postDelayed(()->step(token),Math.max(1200,delay));
