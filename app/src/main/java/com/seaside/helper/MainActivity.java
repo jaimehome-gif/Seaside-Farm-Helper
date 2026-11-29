@@ -13,7 +13,11 @@ import android.graphics.Color;
 public class MainActivity extends Activity {
     private WebView web;
     private TextView permissionStatus;
-    private Button settingsButton;
+    private Button settingsButton, grownUpButton, approveButton, namesButton, toolsButton;
+    private TextView setupInfo;
+    private boolean lastAdvanced=false;
+    private final android.os.Handler familyClock=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable familyTick=new Runnable(){public void run(){if(lastAdvanced!=FamilyAccess.advanced())refreshFamily();familyClock.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
@@ -25,23 +29,25 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("Seaside Farm Helper 3.4");
+        title.setText("My Farm Helper 3.5");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
-        TextView info = new TextView(this);
+        TextView info = new TextView(this);setupInfo=info;
         info.setText("Open the game, then Setup to record routines. Review before running. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
-        settingsButton.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); root.addView(settingsButton);
-        Button launch = new Button(this); launch.setText("OPEN GAME · FARM ROUTINES");
+        settingsButton.setOnClickListener(v -> {if(FamilyAccess.advanced())startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}); root.addView(settingsButton);
+        Button launch = new Button(this); launch.setText("Play game");launch.setTextSize(19);launch.setMinimumHeight((int)(56*getResources().getDisplayMetrics().density));
         launch.setOnClickListener(v -> {
             Intent game = getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
             else startActivity(game);
         }); root.addView(launch);
-        Button names=new Button(this);names.setText("Name custom routines");
-        names.setOnClickListener(v->{
+        grownUpButton=new Button(this);grownUpButton.setText("Grown-up settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
+        approveButton=new Button(this);approveButton.setText("Approve one farm help");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
+        Button names=new Button(this);namesButton=names;names.setText("Name custom routines");
+        names.setOnClickListener(v->{if(!FamilyAccess.advanced())return;
             android.content.SharedPreferences prefs=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
             LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
             EditText first=new EditText(this),second=new EditText(this);
@@ -54,11 +60,11 @@ public class MainActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle("Name your tap routines").setView(fields)
                 .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->prefs.edit().putString("slot8",first.getText().toString().trim()).putString("slot9",second.getText().toString().trim()).apply()).show();
         });root.addView(names);
-        Button tools=new Button(this);tools.setText("Farm tools · reminders · backup");
-        tools.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders"},(d,i)->{
-            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Open Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. Mission setup selects a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan searches for similar targets at the current zoom. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
+        Button tools=new Button(this);toolsButton=tools;tools.setText("Farm tools · reminders · backup");
+        tools.setOnClickListener(v->{if(!FamilyAccess.advanced())return;new android.app.AlertDialog.Builder(this).setTitle("Farm tools").setItems(new String[]{"Smart view instructions","Set background reminder","Export installed game APKs","Export helper backup","Restore helper backup","Last automation diagnostic","Check for updates","Manage scheduled reminders"},(d,i)->{
+            if(i==0)new android.app.AlertDialog.Builder(this).setTitle("Smart view — experimental").setMessage("Unlock Grown-up settings first. Open the game, then Setup on the compact panel. Record safe positions for one routine. With the game showing the correct ready items, tap Learn view. Smart mode is on by default. Old pre-3.0 visual samples must be learned again. Use Record many in Setup to select several ready spots and learn their appearance in one operation. Ready run checks the selected routine; Ready farm checks saved Harvest and Collect spots together. Review the matching count and press again within five seconds to run one checked pass. A changed screen stops the pass. For Auto Farm, record Harvest and Collect spots. Optionally record already-stocked, single-tap Plant, Feed or Restock actions and enable the desired combination using Auto production in Setup. Production is off by default; an unconfirmed production action stops the run. Never train purchase controls. Then Train Auto with two fixed, textured background landmarks away from the targets and controls. Choose one or three passes in Setup, then press AUTO twice. The first AUTO press checks both landmarks and counts matching targets. Confirm with AUTO again. It checks every target before and after tapping, skips unmatched spots, never retries an attempted spot in the same session, and stops after five minutes or an empty pass. A visual change is not proof of a successful harvest or reward. Keep the game visible and supervise. Grown-ups can use Mission setup to select a dedicated routine: record and learn safe task actions on the current mission screen, then use Run twice for one ordered pass. No automatic navigation, purchasing or reward claiming. Check actual progress in the game. Smart on checks learned spots before replay. Scan searches for similar targets at the current zoom. Review lets you choose correct candidates and save them without tapping the game. Record swipe saves one drag per farm; use Swipe twice to replay with Smart off. Rotating preserves saved layouts. Dismiss the preview before recording or running. Review all targets before replay. Some in-game dialogs cannot be detected.").setPositiveButton("OK",null).show();
             else if(i==1)reminderDialog();else if(i==2)chooseExport();else if(i==3)exportBackup();else if(i==4)chooseRestore();else if(i==5)showDiagnostic();else if(i==6)updateDialog();else manageReminders();
-        }).show());root.addView(tools);
+        }).show();});root.addView(tools);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -66,13 +72,52 @@ public class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView view,String url){refreshFamily();}
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request){
                 return !request.getUrl().toString().startsWith("file:///android_asset/helper.html");
             }
         });
         root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setContentView(root);root.requestApplyInsets();
-        web.loadUrl("file:///android_asset/helper.html");
+        web.loadUrl("file:///android_asset/helper.html");refreshFamily();familyClock.postDelayed(familyTick,1000);
+    }
+    private void refreshFamily(){
+        boolean advanced=FamilyAccess.advanced();lastAdvanced=advanced;
+        if(grownUpButton==null)return;
+        grownUpButton.setText(advanced?"Lock grown-up settings":"Grown-up settings");
+        int visibility=advanced?android.view.View.VISIBLE:android.view.View.GONE;
+        for(android.view.View v:new android.view.View[]{setupInfo,permissionStatus,settingsButton,approveButton,namesButton,toolsButton})if(v!=null)v.setVisibility(visibility);
+        if(web!=null)web.evaluateJavascript("if(typeof setFamilyView==='function')setFamilyView("+(!advanced)+")",null);
+    }
+    private void askPin(){
+        final boolean create=!FamilyAccess.hasPin(this);
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
+        EditText first=new EditText(this),second=new EditText(this);
+        first.setHint("Six-digit PIN");second.setHint("Repeat PIN");
+        for(EditText e:new EditText[]{first,second}){e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});}
+        fields.addView(first);if(create)fields.addView(second);
+        new android.app.AlertDialog.Builder(this).setTitle(create?"Grown-ups: set up a PIN":"Grown-up settings")
+          .setMessage(create?"An adult should choose a private PIN. The helper cannot verify age. This local lock is not device parental control.":"Enter the PIN to unlock advanced tools for ten minutes.")
+          .setView(fields).setNegativeButton("Cancel",null).setPositiveButton(create?"Set PIN":"Unlock",(d,w)->{
+            try{
+                String pin=first.getText().toString();
+                if(create&&!pin.equals(second.getText().toString())){note("PINs do not match.");return;}
+                boolean ok=create?FamilyAccess.create(this,pin):FamilyAccess.unlock(this,pin);
+                if(ok){refreshFamily();note("Grown-up tools unlocked for ten minutes.");}else note("PIN incorrect or temporarily locked. Use six digits.");
+            }catch(Exception e){note("PIN could not be saved or checked.");}
+          }).show();
+    }
+    private void approveFamilyHelp(){
+        if(!FamilyAccess.advanced())return;
+        if(!tapServiceEnabled()){note("Enable tap controls and train the farm first.");return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Approve one supervised farm visit?")
+          .setMessage("Check that Harvest and Collect targets and two background landmarks have been trained. The child can start one short pass. Stay nearby: some game-drawn spending dialogs cannot be detected. No production or mission taps in family mode. Use Android or Play Store purchase controls separately.")
+          .setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
+            Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
+            if(game==null){note("Family Farm Seaside is not installed.");return;}
+            if(!FamilyAccess.approveHelp()){note("Unlock grown-up settings again.");return;}
+            refreshFamily();startActivity(game);
+          }).show();
     }
     private String pendingBackup;
     private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1","seaside-claim-board-v1","seaside-cycle-plans-v1","seaside-missions-v1"};
@@ -164,7 +209,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.4 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.5 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
@@ -230,7 +275,7 @@ public class MainActivity extends Activity {
         }).start();
     }
     @Override protected void onResume(){
-        super.onResume();
+        super.onResume();refreshFamily();
         if(permissionStatus==null)return;
         android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
         boolean enabled=false;
@@ -242,5 +287,5 @@ public class MainActivity extends Activity {
         permissionStatus.setTextColor(enabled?Color.rgb(22,105,55):Color.rgb(135,70,20));
         settingsButton.setText(enabled?"Manage tap permission":"Enable tap controls");
     }
-    @Override protected void onDestroy(){ if(web!=null){web.destroy();web=null;} super.onDestroy(); }
+    @Override protected void onDestroy(){ familyClock.removeCallbacksAndMessages(null);if(web!=null){web.destroy();web=null;} super.onDestroy(); }
 }
