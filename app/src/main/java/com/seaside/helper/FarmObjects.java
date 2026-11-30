@@ -23,6 +23,54 @@ final class FarmObjects {
         final List<Match> found=new ArrayList<>();
         final List<Match> strictSoil=new ArrayList<>();
         final int width,height;
+        private int[] pixels;
+        private static boolean apple(int color){
+            int red=(color>>16)&255,green=(color>>8)&255,blue=color&255;
+            return red>=105 && red>green*1.55 && green>blue*1.25;
+        }
+        private static boolean leaf(int color){
+            int red=(color>>16)&255,green=(color>>8)&255,blue=color&255;
+            return green>=65 && green>red*1.2 && green>blue*1.5;
+        }
+        private boolean contains(Match m){
+            return pixels!=null && m!=null && m.x>=0 && m.y>=0 && m.x+m.w<=width && m.y+m.h<=height;
+        }
+        boolean hasApples(Match tree){
+            if(!contains(tree)||!tree.name.equals("apple tree")||tree.error>192*6)return false;
+            int[] quadrants=new int[4];
+            int leaves=0;
+            for(int y=1;y<tree.h-1;y++)for(int x=1;x<tree.w-1;x++){
+                int color=pixels[(tree.y+y)*width+tree.x+x];
+                if(leaf(color))leaves++;
+                if(apple(color))quadrants[(y>=tree.h/2?2:0)+(x>=tree.w/2?1:0)]++;
+            }
+            int clusters=0;
+            for(int count:quadrants)if(count>=4)clusters++;
+            return clusters>=3 && leaves>tree.w*tree.h/3;
+        }
+        boolean applesCleared(Result after,Match tree){
+            if(!hasApples(tree)||after==null||width!=after.width||height!=after.height||!after.contains(tree))return false;
+            int fruit=0,turnedGreen=0,foliage=0,stableLeaves=0,remaining=0;
+            for(int y=1;y<tree.h-1;y++)for(int x=1;x<tree.w-1;x++){
+                int i=(tree.y+y)*width+tree.x+x;
+                int before=pixels[i],now=after.pixels[i];
+                if(apple(now))remaining++;
+                if(apple(before)){fruit++;if(leaf(now))turnedGreen++;}
+                if(leaf(before)){
+                    foliage++;
+                    int drift=Math.abs(((before>>16)&255)-((now>>16)&255))
+                            +Math.abs(((before>>8)&255)-((now>>8)&255))+Math.abs((before&255)-(now&255));
+                    if(leaf(now)&&drift<=50)stableLeaves++;
+                }
+            }
+            return remaining*4<=fruit && turnedGreen*4>=fruit*3 && stableLeaves*5>=foliage*4;
+        }
+        Match harvestTarget(){
+            Match wheat=get("wheat");
+            if(farm()&&wheat.error<=192*6&&!soilAt(wheat))return wheat;
+            Match tree=get("apple tree");
+            return found.size()>=3 && hasApples(tree)?tree:null;
+        }
         boolean soilAt(Match wheat){
             for(Match soil:strictSoil){
                 if(Math.abs(soil.cx()-wheat.cx())<=wheat.w/3 &&
@@ -39,6 +87,7 @@ final class FarmObjects {
     static Result inspect(int[] p,int w,int h){
         Result out=new Result(w,h);
         if(p==null||w!=480||h<180||h>280||p.length!=w*h)return out;
+        out.pixels=p;
         int s=w+1,n=s*(h+1);int[] R=new int[n],G=new int[n],B=new int[n];
         for(int y=0;y<h;y++){int r=0,g=0,b=0;for(int x=0;x<w;x++){int v=p[y*w+x],i=(y+1)*s+x+1;r+=(v>>16)&255;g+=(v>>8)&255;b+=v&255;R[i]=R[i-s]+r;G[i]=G[i-s]+g;B[i]=B[i-s]+b;}}
         for(Template t:T){Match best=null;int bound=192*12;

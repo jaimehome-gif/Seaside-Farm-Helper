@@ -19,6 +19,24 @@ public final class FarmObjectsTest {
         draw(p,w,FarmObjects.T[1],100,100);
         FarmObjects.Result harvested=FarmObjects.inspect(p,w,h);
         check(harvested.soilAt(wheat));
-        System.out.println("9 farm reference assertions passed");
+        int[] orchard=new int[w*h];Arrays.fill(orchard,0x85bc34);
+        draw(orchard,w,FarmObjects.T[3],205,80);
+        // Ripe fruit in separate parts of the crown, plus two fixed landmarks.
+        for(int y:new int[]{87,103})for(int x:new int[]{210,231})
+            for(int yy=y;yy<y+3;yy++)Arrays.fill(orchard,yy*w+x,yy*w+x+3,0xc85410);
+        draw(orchard,w,FarmObjects.T[1],275,180);draw(orchard,w,FarmObjects.T[2],145,130);
+        FarmObjects.Result ripe=FarmObjects.inspect(orchard,w,h);
+        FarmObjects.Match tree=ripe.harvestTarget();
+        check(tree!=null&&tree.name.equals("apple tree"));
+        check(!ripe.applesCleared(ripe,tree));
+        int[] picked=orchard.clone();
+        for(int y=tree.y;y<tree.y+tree.h;y++)for(int x=tree.x;x<tree.x+tree.w;x++){
+            int i=y*w+x,c=picked[i],red=(c>>16)&255,green=(c>>8)&255;
+            if(red>=105 && red>green*1.55 && green>(c&255)*1.25)picked[i]=0x439115;
+        }
+        check(ripe.applesCleared(FarmObjects.inspect(picked,w,h),tree));
+        Arrays.fill(picked,0x448811);
+        check(!ripe.applesCleared(FarmObjects.inspect(picked,w,h),tree));
+        System.out.println("13 farm reference assertions passed");
     }
 }

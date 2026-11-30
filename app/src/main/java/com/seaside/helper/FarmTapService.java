@@ -718,9 +718,8 @@ public class FarmTapService extends AccessibilityService {
             }
             if(target==null){
                 if(!freeRewardMode && candidates.isEmpty() && lastScreen.kind==ScreenContext.Kind.UNKNOWN &&
-                   farmObjects!=null && farmObjects.farm() && farmObjects.get("wheat").error<=192*6 &&
-                   !farmObjects.soilAt(farmObjects.get("wheat"))){
-                    tryVisualWheat(token,farmObjects);return;
+                   farmObjects!=null && farmObjects.harvestTarget()!=null){
+                    tryVisualHarvest(token,farmObjects,farmObjects.harvestTarget());return;
                 }
                 if(!freeRewardMode){waitForFarm(token);return;}
                 if(semanticIdle++<2){safetyMessage="Waiting for ready jobs…";updateStatus();main.postDelayed(()->semanticScan(token,null),5000);return;}
@@ -778,19 +777,18 @@ public class FarmTapService extends AccessibilityService {
     }
     // One outstanding visual harvest at a time. Require multiple scene references
     // on two independent clear captures, no warnings, stable target, and no overlay overlap.
-    private void tryVisualWheat(int token,FarmObjects.Result first){
-        FarmObjects.Match initial=first.get("wheat");
-        if(initial==null||initial.error>192*6){halt(lastReadReport+"\nWheat not confirmed at strict threshold.");return;}
-        safetyMessage="Checking visual wheat before one harvest…";updateStatus();
+    private void tryVisualHarvest(int token,FarmObjects.Result first,FarmObjects.Match initial){
+        boolean orchard=initial.name.equals("apple tree");
+        safetyMessage=orchard?"Checking apples before harvest…":"Checking wheat before harvest…";updateStatus();
         main.postDelayed(()->readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
-            if(rows==null||!rows.isEmpty()||!semanticTextSafe||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||farmObjects==null||!farmObjects.farm()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual harvest stopped: scene not confirmed.");return;}
-            FarmObjects.Match wheat=farmObjects.get("wheat");
-            if(!initial.same(wheat)||wheat.error>192*6||farmObjects.soilAt(wheat)){waitForFarm(token);return;}
-            int anchors=0;for(FarmObjects.Match m:first.found)if(!m.name.equals("wheat")&&m.same(farmObjects.get(m.name)))anchors++;
+            if(rows==null||!rows.isEmpty()||!semanticTextSafe||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||farmObjects==null||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual harvest stopped: scene not confirmed.");return;}
+            FarmObjects.Match confirmed=farmObjects.harvestTarget();
+            if(!initial.same(confirmed)){waitForFarm(token);return;}
+            int anchors=0;for(FarmObjects.Match m:first.found)if(!m.name.equals(initial.name)&&m.same(farmObjects.get(m.name)))anchors++;
             Point d=dimensions();
             if(anchors<2||semanticWidth!=d.x||semanticHeight!=d.y){halt("Visual harvest stopped: farm anchors or screen size changed.");return;}
-            float x=wheat.cx()*d.x/(float)farmObjects.width,y=wheat.cy()*d.y/(float)farmObjects.height;
+            float x=confirmed.cx()*d.x/(float)farmObjects.width,y=confirmed.cy()*d.y/(float)farmObjects.height;
             PointF point=new PointF(x,y);
             if(!inGame()||dialogWarning()||FamilyAccess.advanced()||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
             Path path=new Path();path.moveTo(x,y);
@@ -800,15 +798,16 @@ public class FarmTapService extends AccessibilityService {
                     if(token!=generation)return;
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
-                        FarmObjects.Match now=farmObjects==null?null:farmObjects.get("wheat");
+
                         if(after==null||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN){halt("One visual tap sent; result unknown. No retry.");return;}
-                        int retained=0;for(FarmObjects.Match m:first.found)if(!m.name.equals("wheat")&&m.same(farmObjects.get(m.name)))retained++;
-                        if(!after.isEmpty()||!semanticTextSafe||dialogWarning()||!inGame()||initial.same(now)||
-                           retained<2||!farmObjects.soilAt(initial)){
-                            halt("Tapped wheat. Empty plot not confirmed. Stopped.");return;
+                        int retained=0;for(FarmObjects.Match m:first.found)if(!m.name.equals(initial.name)&&m.same(farmObjects.get(m.name)))retained++;
+                        if(!after.isEmpty()||!semanticTextSafe||dialogWarning()||!inGame()||
+                           retained<2||!(orchard?first.applesCleared(farmObjects,initial):
+                               !initial.same(farmObjects.get("wheat"))&&farmObjects.soilAt(initial))){
+                            halt(orchard?"Tapped apple tree. Fruit removal unconfirmed. Stopped.":"Tapped wheat. Empty plot not confirmed. Stopped.");return;
                         }
                         semanticChanges++;
-                        safetyMessage="Empty plot confirmed. Looking for the next job…";updateStatus();
+                        safetyMessage=orchard?"Apples cleared. Looking for the next job…":"Empty plot confirmed. Looking for the next job…";updateStatus();
                         main.postDelayed(()->semanticScan(token,null),1200);
                     }),1800);
                 }
