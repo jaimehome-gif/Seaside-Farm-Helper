@@ -62,6 +62,9 @@ public final class AutonomousJobTest {
         check(AutonomousJob.kind("Deliver stocked helicopter order free")==AutonomousJob.Kind.ORDER);
         check(AutonomousJob.allowed("Deliver stocked helicopter order free",screen("Helicopter orders","4/4"),true));
         check(!AutonomousJob.allowed("Deliver stocked helicopter order free",screen("Helicopter orders","3/4"),true));
+        check(AutonomousJob.allowed("Produce cheese from stock free",screen("Kitchen","4/4"),true));
+        check(!AutonomousJob.allowed("Produce cheese from stock free",screen("Kitchen","3/4"),true));
+        check(AutonomousJob.kind("Open kitchen")==AutonomousJob.Kind.OPEN);
         System.out.println("Autonomous job assertions passed");
     }
 }

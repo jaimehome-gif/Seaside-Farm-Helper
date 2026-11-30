@@ -23,6 +23,9 @@ public final class FarmCurrencyTest {
         check(FarmCurrency.balance(wheat,lines("Coins balance: 800","£1.99"),500,400)==-1);
         check(FarmCurrency.balance(wheat,lines("800"),500,400)==-1);
         check(FarmCurrency.balance(feed,lines("Ranch Cash balance: 4"),500,400)==4);
+        check(FarmCurrency.balance(wheat,lines("Coins balance: 2,373"),500,400)==2373);
+        check(FarmCurrency.balance(wheat,lines("Coins balance: 2,37"),500,400)==-1);
+        check(FarmCurrency.balance(feed,lines("Coins balance: 2,373"),500,400)==-1);
         FarmCurrency.Budget b=new FarmCurrency.Budget();
         check(!b.can(wheat,-1));check(!b.can(wheat,0));check(!b.can(wheat,19));
         check(b.can(wheat,20));check(b.verify(wheat,20,0));check(b.can(wheat,119));

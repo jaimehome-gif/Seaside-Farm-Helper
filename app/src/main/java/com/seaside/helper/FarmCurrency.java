@@ -6,7 +6,7 @@ import java.util.regex.*;
 final class FarmCurrency {
     private static final Pattern JOB=Pattern.compile("^(plant (?:wheat|corn|clover|carrots?|grapes?|tomatoes?|potatoes?|rice|soybeans?|strawberr(?:y|ies)|sunflowers?)|feed (?:cow|hen|chicken|sheep|bee)|produce (?:cheese|flour|bread|yogurt|butter|juice|jam)) for ([1-9][0-9]{0,5}) (coins?|rc|ranch cash)$");
     private static final Pattern SHOP=Pattern.compile("^buy required (?:wheat seeds|corn seeds|clover seeds|carrot seeds|cow|hen|sheep|goat|bee hive|cheese machine|flour mill|bread machine|juice machine|farm expansion) for ([1-9][0-9]{0,5}) (coins?|rc|ranch cash)$");
-    private static final Pattern BAL=Pattern.compile("^(coins?|rc|ranch cash) balance: ([0-9]{1,9})$");
+    private static final Pattern BAL=Pattern.compile("^(coins?|rc|ranch cash) balance: ([0-9]{1,9}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})$");
     private static final Pattern RISK=Pattern.compile("[£$€¥]|\\b(?:billing|google play|credit card|usd|gbp|eur|payment|purchase|top up|buy|subscription|confirm|offer|price|real money|advertisement)\\b");
     static final class Offer {
         final String label; final boolean rc,shop; final int amount;
@@ -29,7 +29,7 @@ final class FarmCurrency {
             Matcher m=BAL.matcher(s);
             if(m.matches()&&offer.rc==!m.group(1).startsWith("coin")){
                 if(found!=-1)return -1;
-                found=Integer.parseInt(m.group(2));
+                found=Integer.parseInt(m.group(2).replace(",",""));
             }
         }
         return found;

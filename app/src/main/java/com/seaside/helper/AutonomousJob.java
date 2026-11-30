@@ -34,7 +34,7 @@ final class AutonomousJob {
         if(REWARD.matcher(s).matches()||FreeResources.reward(s))return Kind.REWARD;
         if(s.equals("start free fishing with owned bait")||s.equals("collect caught fish free"))return Kind.FISH;
         if(s.equals("deliver stocked order free")||s.equals("deliver stocked helicopter order free"))return Kind.ORDER;
-        if(FreeResources.navigation(s)||s.equals("open missions")||s.equals("open daily orders")||s.equals("open fishing")||s.equals("open rewards")||s.equals("open helicopter orders")||s.equals("open farm shop"))return Kind.OPEN;
+        if(FreeResources.navigation(s)||s.equals("open missions")||s.equals("open daily orders")||s.equals("open kitchen")||s.equals("open fishing")||s.equals("open rewards")||s.equals("open helicopter orders")||s.equals("open farm shop"))return Kind.OPEN;
         if(s.equals("return to farm"))return Kind.RETURN;
         return null;
     }
@@ -46,7 +46,7 @@ final class AutonomousJob {
     }
     static boolean safeScreen(ScreenContext screen,List<MissionRows.Line> lines,int w,int h){
         if(screen==null||lines==null||lines.isEmpty()||lines.size()>250)return false;
-        switch(screen.kind){case TRADE:case MARINE:case FOUNTAIN:case KITCHEN:case PASS:case CHESTS:return false;default:break;}
+        switch(screen.kind){case TRADE:case MARINE:case FOUNTAIN:case PASS:case CHESTS:return false;default:break;}
         int readable=0;boolean shopOffer=false;
         for(MissionRows.Line line:lines){
             if(line==null||!line.valid(w,h))continue;
@@ -70,7 +70,8 @@ final class AutonomousJob {
             case FUNDED:
                 FarmCurrency.Offer offer=FarmCurrency.offer(label);
                 return offer!=null&&(offer.shop?screen.kind==ScreenContext.Kind.SHOP:screen.kind==ScreenContext.Kind.UNKNOWN);
-            case TEND:case PLANT:case FEED:case PRODUCE:case OPEN:return screen.kind==ScreenContext.Kind.UNKNOWN;
+            case PRODUCE:return screen.kind==ScreenContext.Kind.UNKNOWN || (screen.kind==ScreenContext.Kind.KITCHEN && screen.counters>0 && screen.complete==screen.counters && screen.shortages==0);
+            case TEND:case PLANT:case FEED:case OPEN:return screen.kind==ScreenContext.Kind.UNKNOWN;
             case REWARD:return screen.kind==ScreenContext.Kind.REWARDS||screen.kind==ScreenContext.Kind.DAILY_QUEST||screen.kind==ScreenContext.Kind.MISSION||screen.kind==ScreenContext.Kind.ARCHIVE;
             case FISH:return screen.kind==ScreenContext.Kind.FISHING;
             case ORDER:return (screen.kind==ScreenContext.Kind.ORDER||screen.kind==ScreenContext.Kind.HELICOPTER)&&screen.counters>0&&screen.shortages==0&&screen.complete==screen.counters;
