@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.39");
+        title.setText("My Farm Helper 3.40");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -229,7 +229,29 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
         long at=p.getLong("at",0);String detail=p.getString("last","No automation diagnostic recorded.");
         if(at>0)detail+="\n"+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(at));
-        new android.app.AlertDialog.Builder(this).setTitle("Last automation diagnostic").setMessage(detail).setPositiveButton("OK",null).show();
+        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("Last automation diagnostic").setMessage(detail).setPositiveButton("OK",null);
+        if(p.contains("plotPair"))dialog.setNeutralButton("Last harvest",(button,which)->showLastHarvest());
+        dialog.show();
+    }
+    private void showLastHarvest(){
+        android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
+        String encoded=p.getString("plotPair","");
+        if(encoded.isEmpty())return;
+        byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.DEFAULT);
+        android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+        if(bitmap==null)return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(24,12,24,12);
+        TextView caption=new TextView(this);
+        String time=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(p.getLong("plotAt",0)));
+        caption.setText(p.getString("plotName","Crop")+" · "+time+"\nBefore tap (left)     After tap (right)\n"+
+            (p.getBoolean("plotChanged",false)?"The plot changed. Check your inventory.":"A harvest change was not confirmed."));
+        body.addView(caption);
+        ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(image,new LinearLayout.LayoutParams(-1,(int)(140*getResources().getDisplayMetrics().density)));
+        new android.app.AlertDialog.Builder(this).setTitle("Last comparable harvest").setView(body)
+            .setPositiveButton("Done",null).setNeutralButton("Clear pictures",(dlg,which)->p.edit()
+                .remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").apply()).show();
     }
     private void exportBackup(){
         if(web==null)return;

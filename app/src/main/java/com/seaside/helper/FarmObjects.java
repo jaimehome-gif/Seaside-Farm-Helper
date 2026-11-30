@@ -158,7 +158,10 @@ final class FarmObjects {
     static boolean appleReady(Result scene,Match m){return m!=null&&m.name.equals("apple tree")&&harvestReady(scene,m);}
     static boolean harvestReady(Result scene,Match m){
         if(scene==null||m==null||!harvestType(m.name)||m.error>=192*6)return false;
-        if(m.name.equals("wheat"))return true;
+        if(m.name.equals("wheat")){
+            // This plot cannot later prove a new soil transition if soil already matches.
+            return scene.nearby("empty soil",m.cx(),m.y+m.h-3,7,192*8)==null;
+        }
         return fruitCount(scene,m)>=Math.max(12,m.w*m.h/35);
     }
     // Hypothesized visual state change, not proof of an actual inventory increase.
@@ -179,6 +182,21 @@ final class FarmObjects {
             if(leaf(b)&&diff<105)retained++;
         }
         return fruitToLeaf*2>=old && leaves>=target.w*target.h/3&&retained*4>=leaves*3;
+    }
+    // Both halves use the tapped rectangle in normalized screen coordinates.
+    static int[] harvestPair(Result before,Result after,Match target){
+        if(target==null||!harvestType(target.name)||before==null||after==null||
+                before.pixels==null||after.pixels==null||before.width!=after.width||before.height!=after.height||
+                target.w<=0||target.h<=0||target.w>64||target.h>64||
+                target.x<0||target.y<0||target.x>before.width-target.w||target.y>before.height-target.h)return null;
+        int[] pair=new int[2*target.w*target.h];
+        for(int row=0;row<target.h;row++){
+            int source=(target.y+row)*before.width+target.x;
+            int destination=row*2*target.w;
+            System.arraycopy(before.pixels,source,pair,destination,target.w);
+            System.arraycopy(after.pixels,source,pair,destination+target.w,target.w);
+        }
+        return pair;
     }
     static boolean harvestChanged(Result before,Result after,Match target){
         if(target==null||!harvestReady(before,target))return false;

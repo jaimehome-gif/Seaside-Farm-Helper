@@ -87,6 +87,17 @@ public final class FarmObjectsTest {
             check(FarmObjects.missionPriority(fruit,java.util.Arrays.asList(MissionGoal.of(0,index==2?"pears":"grapes",0,3)))==0);
             check(FarmObjects.nextHarvest(original,new java.util.ArrayList<>(),java.util.Collections.emptyList(),m->false)==null);
         }
+        int[] pair=FarmObjects.harvestPair(orchardBefore,FarmObjects.inspect(picked,w,h),apple);
+        check(pair!=null&&pair.length==2*apple.w*apple.h);
+        for(int y=0;y<apple.h;y++)for(int x=0;x<apple.w;x++){
+            int source=(apple.y+y)*w+apple.x+x,destination=y*2*apple.w+x;
+            check(pair[destination]==orchard[source]&&pair[destination+apple.w]==picked[source]);
+        }
+        check(FarmObjects.harvestPair(orchardBefore,orchardBefore,new FarmObjects.Match("wheat",479,10,24,23,0))==null);
+        check(FarmObjects.harvestPair(orchardBefore,orchardBefore,new FarmObjects.Match("machine",10,10,24,23,0))==null);
+        FarmObjects.Match soil=orchardBefore.get("empty soil");
+        FarmObjects.Match alreadyBare=new FarmObjects.Match("wheat",soil.cx()-12,soil.cy()-20,24,23,0);
+        check(!FarmObjects.harvestReady(orchardBefore,alreadyBare));
         System.out.println("Farm object and fruit occlusion checks passed");
     }
 }

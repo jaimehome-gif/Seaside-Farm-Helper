@@ -811,6 +811,7 @@ public class FarmTapService extends AccessibilityService {
             float x=wheat.cx()*d.x/(float)farmObjects.width,y=wheat.cy()*d.y/(float)farmObjects.height;
             PointF point=new PointF(x,y);
             if(!inGame()||dialogWarning()||FamilyAccess.advanced()||SystemClock.elapsedRealtime()>=semanticDeadline||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
+            final FarmObjects.Result tapFrame=farmObjects;
             visualAttempts.add(initial);
             if(visualBaseline==null){visualBaseline=first;visualBaselineTarget=initial;}
             Path path=new Path();path.moveTo(x,y);
@@ -821,13 +822,26 @@ public class FarmTapService extends AccessibilityService {
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
                         if(after==null||!after.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()){halt("One visual tap sent; result unknown. No retry.");return;}
-                        verifyVisualOutcome(token,first,initial,after,false);
+                        verifyVisualOutcome(token,tapFrame,wheat,after,false);
                     }),1800);
                 }
                 @Override public void onCancelled(GestureDescription g){if(token==generation)halt("Visual harvest cancelled.");}
             },main);
             if(!sent)halt("Visual harvest could not be sent.");
         }),800);
+    }
+    private void recordHarvestPair(FarmObjects.Result before,FarmObjects.Result after,FarmObjects.Match target,boolean changed){
+        int[] pixels=FarmObjects.harvestPair(before,after,target);
+        if(pixels==null)return;
+        Bitmap image=Bitmap.createBitmap(pixels,target.w*2,target.h,Bitmap.Config.ARGB_8888);
+        try{
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            if(!image.compress(Bitmap.CompressFormat.PNG,100,bytes))return;
+            getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit()
+                .putString("plotPair",android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP))
+                .putString("plotName",target.name).putBoolean("plotChanged",changed)
+                .putLong("plotAt",System.currentTimeMillis()).apply();
+        }finally{image.recycle();}
     }
     private void verifyVisualOutcome(int token,FarmObjects.Result before,FarmObjects.Match target,ArrayList<MissionGoal> rows,boolean finalRead){
         if(token!=generation||!semanticRun)return;
@@ -838,8 +852,10 @@ public class FarmTapService extends AccessibilityService {
                 main.postDelayed(()->readScreenText(after->verifyVisualOutcome(token,before,target,after,true)),2200);
                 return;
             }
+            if(finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2)recordHarvestPair(before,farmObjects,target,false);
             halt("I tapped "+target.name+" once. I could not see it change. Check your farm inventory.");return;
         }
+        recordHarvestPair(before,farmObjects,target,true);
         visualHarvested++;semanticIdle=0;
         if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visual harvest changes. Check inventory.");return;}
         safetyMessage=visualHarvested+" harvest changes verified. Looking for next job…";updateStatus();

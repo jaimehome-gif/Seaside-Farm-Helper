@@ -2,6 +2,12 @@
 
 Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
+## 3.40 development checkpoint
+
+Based on `a29c0f8` on the active branch. The latest comparable visual harvest now retains one private cropped before/after image of the tapped rectangle. The baseline comes from the independent frame immediately before dispatch. In Settings, open Farm tools → Last automation diagnostic → Last harvest. Compare the two halves, then check inventory in the game. Clear pictures removes the local pair. A scene change or an unreadable frame cannot supply an after picture; the review shows the timestamp of the last comparable pair.
+
+Wheat selection now excludes plots where the soil reference already matches at the intended verification point. Tests cover exact paired pixels, bounds, non-crop targets and pre-existing bare soil. No new animal, machine or spending actions were enabled. Live device inventory confirmation and independent post-harvest examples are still outstanding.
+
 ## 3.39 development checkpoint
 
 Based on active-branch commit 8483f248. Its 3.35 PR build passed in [run 46511360941](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46511360941) with artifact 15422352855. Version 3.39 (54) advances beyond the parallel test builds.
