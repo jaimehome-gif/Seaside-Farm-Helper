@@ -35,18 +35,13 @@ final class FarmCurrency {
         return found;
     }
     static final class Budget {
-        // Conservative trial defaults; only spending from the visible existing balance.
-        static final int COIN_CAP=500,RC_CAP=2,COIN_RESERVE=100,RC_RESERVE=1;
-        private int coins,rc;
+        // No fixed session cap or reserve. The current verified game balance
+        // is the sole affordability limit. Never assume a balance or top it up.
         boolean can(Offer o,int balance){
-            if(o==null||balance<0)return false;
-            int cap=o.rc?RC_CAP:COIN_CAP,used=o.rc?rc:coins,reserve=o.rc?RC_RESERVE:COIN_RESERVE;
-            return o.amount<=cap-used&&balance-o.amount>=reserve;
+            return o!=null&&o.amount>0&&balance>=o.amount;
         }
         boolean verify(Offer o,int before,int after){
-            if(!can(o,before)||after!=before-o.amount)return false;
-            if(o.rc)rc+=o.amount;else coins+=o.amount;
-            return true;
+            return can(o,before)&&after>=0&&after==before-o.amount;
         }
     }
 }
