@@ -1,0 +1,27 @@
+# Work handover — Seaside Farm Helper
+
+Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
+
+## Latest confirmed baseline
+- Version 3.31, commit 60029c7184c00df223c46e487113b33908753b17, CI passed.
+- APK: https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46308329058/artifacts/15329002604
+- Active branch: https://github.com/jaimehome-gif/Seaside-Farm-Helper/tree/build/android-v2
+- PR: https://github.com/jaimehome-gif/Seaside-Farm-Helper/pull/1
+- 3.32 changes in this commit: local verification of the original wheat plot rather than comparing global best matches; distinct stationary anchors; require new empty soil and no remaining wheat at that plot; fail closed on ambiguous changes. Added regression tests. CI result must be checked separately.
+
+## Actual device evidence
+- User reported 3.27 did no jobs and could not read the screen.
+- 3.28/3.29 diagnostic screenshots: 6, then 9, then 11 OCR lines; only 3 Android game nodes and 1 clickable element. Most game controls are graphical; do not spend iterations adding hypothetical Accessibility labels.
+- 3.29 fixed giant central overlay, moved it to side and hid during capture. One screenshot showed a blurred game background; cause not confirmed.
+- User supplied clear farm screenshot (99903.jpg in chat), with ripe-looking wheat, empty soil, fruit trees, grapes, cows and production machines. FarmObjects.java stores the seven sampled references. At 480px normalized width, wheat reference box (282,123)-(306,146), soil (275,180)-(299,191), pear (207,120)-(245,150). Other reference dimensions encoded in class. These are sample coordinates only, never fixed tap locations.
+- Chest event screenshot text: "12 chests will show each day", 8/12 visible. Chest matching is read-only. No verified actual harvest or automatic reward collection on phone yet.
+
+## Acceptance criteria and next work
+1. Install newest successfully built APK; Android Accessibility enabled manually. Open clear main farm, tap Read screen; expect visual matches and readable text. Tap Farm all and record status before/after a wheat action. Confirm actual inventory change on phone.
+2. If visual matcher misses, collect clear screenshots of the SAME crop at multiple zooms, and before/after harvest. Add independent real-image crops as fixtures; synthetic matching alone is not proof. Keep screenshots local or sanitized; never store unrelated phone info.
+3. Improve matching for additional crops using actual readiness and post-harvest examples. Only enable bounded action after positive/negative tests and explicit state verification. Currently only one experimental wheat action per session, all other object references read-only. No evidence yet for reliable automatic planting/feeding/production.
+4. Implement repeated verified jobs, navigation, reward collection, mission fulfilment incrementally using real screen states. Keep all existing planners and manual routines. Do not claim unlimited coins/RC or paid unlocks; earn rewards legitimately, exchanges manual.
+5. At each checkpoint, record version, commit, build URL, tests, artifact, known blockers here. User has limited Work turns; batch improvements and leave clear handover instead of asking repeated questions.
+
+## Quick resume prompt
+Read AGENTS.md and WORK_HANDOVER.md on build/android-v2. Inspect current head and CI; continue actual visual farming repair from latest code. Preserve previous functionality, test, commit and build APK. Report the verified artifact and remaining physical-device blockers. Update handover before ending.

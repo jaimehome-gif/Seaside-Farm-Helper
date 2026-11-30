@@ -754,13 +754,14 @@ public class FarmTapService extends AccessibilityService {
     private void tryVisualWheat(int token,FarmObjects.Result first){
         FarmObjects.Match initial=first.get("wheat");
         if(initial==null||initial.error>192*6){halt(lastReadReport+"\nWheat not confirmed at strict threshold.");return;}
+        if(FarmObjects.stableAnchors(first,first,initial)<2){halt(lastReadReport+"\nTwo distinct stable farm anchors are required.");return;}
         safetyMessage="Checking visual wheat before one harvest…";updateStatus();
         main.postDelayed(()->readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||!rows.isEmpty()||!semanticTextSafe||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||farmObjects==null||!farmObjects.farm()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual harvest stopped: scene not confirmed.");return;}
-            FarmObjects.Match wheat=farmObjects.get("wheat");
-            if(!initial.same(wheat)||wheat.error>192*6){halt("Visual harvest stopped: wheat moved or uncertain.");return;}
-            int anchors=0;for(FarmObjects.Match m:first.found)if(!m.name.equals("wheat")&&m.same(farmObjects.get(m.name)))anchors++;
+            FarmObjects.Match wheat=farmObjects.nearby("wheat",initial.cx(),initial.cy(),3,192*6);
+            if(!initial.same(wheat)){halt("Visual harvest stopped: wheat moved or uncertain.");return;}
+            int anchors=FarmObjects.stableAnchors(first,farmObjects,initial);
             Point d=dimensions();
             if(anchors<2||semanticWidth!=d.x||semanticHeight!=d.y){halt("Visual harvest stopped: farm anchors or screen size changed.");return;}
             float x=wheat.cx()*d.x/(float)farmObjects.width,y=wheat.cy()*d.y/(float)farmObjects.height;
@@ -773,10 +774,8 @@ public class FarmTapService extends AccessibilityService {
                     if(token!=generation)return;
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
-                        FarmObjects.Match now=farmObjects==null?null:farmObjects.get("wheat");
-                        if(after==null||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN){halt("One visual tap sent; result unknown. No retry.");return;}
-                        int retained=0;for(FarmObjects.Match m:first.found)if(!m.name.equals("wheat")&&m.same(farmObjects.get(m.name)))retained++;
-                        halt(initial.same(now)||retained<2?"One visual tap sent; harvest not verified. No retry.":"Wheat image changed after one visual tap. Check harvested crop in game. No repeat.");
+                        if(after==null||!after.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()){halt("One visual tap sent; result unknown. No retry.");return;}
+                        halt(FarmObjects.changedToSoil(first,farmObjects,initial)?"Visual harvest evidence: wheat changed to empty soil at original plot. Check game inventory. No repeat.":"One visual tap sent; no verified local wheat-to-soil change. No retry.");
                     }),1800);
                 }
                 @Override public void onCancelled(GestureDescription g){if(token==generation)halt("Visual harvest cancelled.");}

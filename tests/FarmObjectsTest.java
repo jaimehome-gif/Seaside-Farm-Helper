@@ -12,6 +12,26 @@ public final class FarmObjectsTest {
         FarmObjects.Result r=FarmObjects.inspect(p,w,h);
         check(r.farm());check(r.get("wheat").cx()==294);check(r.get("empty soil")!=null);check(r.get("pear tree")!=null);
         check(r.get("wheat").same(r.get("wheat")));check(!r.get("wheat").same(r.get("pear tree")));
-        System.out.println("7 farm reference assertions passed");
+        // Two separate trees remain stable while the original wheat becomes bare soil.
+        int[] before=new int[w*h];Arrays.fill(before,0x85bc34);
+        draw(before,w,FarmObjects.T[0],282,123);
+        draw(before,w,FarmObjects.T[2],170,85);
+        draw(before,w,FarmObjects.T[3],355,80);
+        FarmObjects.Result old=FarmObjects.inspect(before,w,h);
+        FarmObjects.Match wheat=old.get("wheat");
+        check(wheat!=null&&FarmObjects.stableAnchors(old,old,wheat)>=2);
+        check(!FarmObjects.changedToSoil(old,old,wheat));
+        int[] after=new int[w*h];Arrays.fill(after,0x85bc34);
+        draw(after,w,FarmObjects.T[2],170,85);
+        draw(after,w,FarmObjects.T[3],355,80);
+        draw(after,w,FarmObjects.T[1],282,137);
+        // A different wheat patch can remain: original plot verification must be local.
+        draw(after,w,FarmObjects.T[0],110,135);
+        FarmObjects.Result newer=FarmObjects.inspect(after,w,h);
+        check(newer.get("wheat")!=null);
+        check(newer.nearby("wheat",wheat.cx(),wheat.cy(),7,192*12)==null);
+        check(FarmObjects.changedToSoil(old,newer,wheat));
+        check(!FarmObjects.changedToSoil(old,FarmObjects.inspect(new int[w*h],w,h),wheat));
+        System.out.println("13 farm reference assertions passed");
     }
 }

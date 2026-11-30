@@ -21,9 +21,15 @@ final class FarmObjects {
     }
     static final class Result {
         final List<Match> found=new ArrayList<>();final int width,height;
+        private int[] red,green,blue;
         Result(int w,int h){width=w;height=h;}
         Match get(String name){for(Match m:found)if(m.name.equals(name))return m;return null;}
         boolean farm(){return found.size()>=3&&get("wheat")!=null&&(get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null);}
+        Match nearby(String name,int cx,int cy,int radius,int limit){
+            if(red==null)return null;
+            for(Template t:T)if(t.name.equals(name))return search(t,width,height,red,green,blue,cx,cy,radius,limit);
+            return null;
+        }
         String message(){ArrayList<String> names=new ArrayList<>();for(Match m:found)names.add(m.name);return names.isEmpty()?"No farm reference matched.":"Visual matches: "+String.join(", ",names);}
     }
     private static int sum(int[] a,int s,int x,int y,int x2,int y2){return a[y2*s+x2]-a[y*s+x2]-a[y2*s+x]+a[y*s+x];}
@@ -32,20 +38,51 @@ final class FarmObjects {
         if(p==null||w!=480||h<180||h>280||p.length!=w*h)return out;
         int s=w+1,n=s*(h+1);int[] R=new int[n],G=new int[n],B=new int[n];
         for(int y=0;y<h;y++){int r=0,g=0,b=0;for(int x=0;x<w;x++){int v=p[y*w+x],i=(y+1)*s+x+1;r+=(v>>16)&255;g+=(v>>8)&255;b+=v&255;R[i]=R[i-s]+r;G[i]=G[i-s]+g;B[i]=B[i-s]+b;}}
-        for(Template t:T){Match best=null;int bound=192*12;
-            for(int pct:new int[]{90,100,110}){
-                int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
-                for(int y=h/6;y+b<h-h/12;y++)for(int x=w/10;x+a<w-w/20;x++){
-                    int error=0;
-                    for(int k=0;k<64&&error<bound;k++){
-                        int i=k%8,j=k/8,x0=x+i*a/8,x1=x+(i+1)*a/8,y0=y+j*b/8,y1=y+(j+1)*b/8,area=(x1-x0)*(y1-y0),v=t.p[k];
-                        error+=Math.abs(sum(R,s,x0,y0,x1,y1)/area-((v>>16)&255))+Math.abs(sum(G,s,x0,y0,x1,y1)/area-((v>>8)&255))+Math.abs(sum(B,s,x0,y0,x1,y1)/area-(v&255));
-                    }
-                    if(error<bound){bound=error;best=new Match(t.name,x,y,a,b,error);}
-                }
-            }
+        out.red=R;out.green=G;out.blue=B;
+        for(Template t:T){
+            Match best=search(t,w,h,R,G,B,-1,-1,-1,192*12);
             if(best!=null)out.found.add(best);
         }
         return out;
+    }
+    private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit){
+        Match best=null;int bound=limit,s=w+1;
+        for(int pct:new int[]{90,100,110}){
+            int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
+            int left=w/10,right=w-w/20-a,top=h/6,bottom=h-h/12-b;
+            if(radius>=0){
+                left=Math.max(left,cx-radius-a/2);right=Math.min(right,cx+radius-a/2);
+                top=Math.max(top,cy-radius-b/2);bottom=Math.min(bottom,cy+radius-b/2);
+            }
+            for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
+                int error=0;
+                for(int k=0;k<64&&error<bound;k++){
+                    int i=k%8,j=k/8,x0=x+i*a/8,x1=x+(i+1)*a/8,y0=y+j*b/8,y1=y+(j+1)*b/8,area=(x1-x0)*(y1-y0),v=t.p[k];
+                    error+=Math.abs(sum(R,s,x0,y0,x1,y1)/area-((v>>16)&255))+Math.abs(sum(G,s,x0,y0,x1,y1)/area-((v>>8)&255))+Math.abs(sum(B,s,x0,y0,x1,y1)/area-(v&255));
+                }
+                if(error<bound){bound=error;best=new Match(t.name,x,y,a,b,error);}
+            }
+        }
+        return best;
+    }
+    static int stableAnchors(Result before,Result after,Match target){
+        if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;
+        int count=0;
+        for(Match m:before.found){
+            if(m.name.equals("wheat")||m.name.equals("empty soil")||m.error>=192*10)continue;
+            if(Math.hypot(m.cx()-target.cx(),m.cy()-target.cy())<Math.max(m.w,m.h)/2.0+14)continue;
+            Match again=after.nearby(m.name,m.cx(),m.cy(),3,192*10);
+            if(m.same(again))count++;
+        }
+        return count;
+    }
+    // Visual evidence only, not confirmation of server-side inventory or reward.
+    static boolean changedToSoil(Result before,Result after,Match target){
+        if(stableAnchors(before,after,target)<2)return false;
+        if(after.nearby("wheat",target.cx(),target.cy(),7,192*12)!=null)return false;
+        int soilY=target.y+target.h-3;
+        Match oldSoil=before.nearby("empty soil",target.cx(),soilY,7,192*8);
+        Match newSoil=after.nearby("empty soil",target.cx(),soilY,7,192*8);
+        return newSoil!=null&&oldSoil==null;
     }
 }
