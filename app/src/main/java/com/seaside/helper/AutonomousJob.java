@@ -3,10 +3,10 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /** Experimental exact-label policy. Patterns are hypotheses, not verified game UI labels.
- * No coordinate guessing, purchases, advertisements, currency spending or repeat-on-failure.
+ * No coordinate guessing, real-money purchases, advertisements or repeat-on-failure.
  */
 final class AutonomousJob {
-    enum Kind {HARVEST,COLLECT,PLANT,FEED,PRODUCE,FISH,REWARD,ORDER,OPEN,RETURN}
+    enum Kind {HARVEST,COLLECT,PLANT,FEED,PRODUCE,FISH,REWARD,ORDER,OPEN,RETURN,FUNDED}
     private static final String CROP="(?:wheat|corn|clover|carrots?|grapes?|tomatoes?|potatoes?|rice|soybeans?|strawberr(?:y|ies)|apples?|sunflowers?)";
     private static final Pattern PLANT=Pattern.compile("^plant "+CROP+" (?:from owned seeds|from stock) free$");
     private static final Pattern FEED=Pattern.compile("^feed (?:cow|hen|chicken|sheep|bee) (?:with owned feed|from stock) free$");
@@ -19,6 +19,7 @@ final class AutonomousJob {
         String s=norm(raw);
         String ready=ReadyAction.label(s,null);
         if(ready!=null)return ready.startsWith("harvest ")||ready.endsWith("ready to harvest")?Kind.HARVEST:Kind.COLLECT;
+        if(FarmCurrency.offer(s)!=null)return Kind.FUNDED;
         if(PLANT.matcher(s).matches())return Kind.PLANT;
         if(FEED.matcher(s).matches())return Kind.FEED;
         if(PRODUCE.matcher(s).matches())return Kind.PRODUCE;
@@ -57,7 +58,7 @@ final class AutonomousJob {
         if(k==Kind.HARVEST||k==Kind.COLLECT)return screen.kind==ScreenContext.Kind.UNKNOWN;
         if(!corroborated)return false;
         switch(k){
-            case PLANT:case FEED:case PRODUCE:case OPEN:return screen.kind==ScreenContext.Kind.UNKNOWN;
+            case FUNDED:case PLANT:case FEED:case PRODUCE:case OPEN:return screen.kind==ScreenContext.Kind.UNKNOWN;
             case REWARD:return screen.kind==ScreenContext.Kind.REWARDS||screen.kind==ScreenContext.Kind.DAILY_QUEST||screen.kind==ScreenContext.Kind.MISSION||screen.kind==ScreenContext.Kind.ARCHIVE;
             case FISH:return screen.kind==ScreenContext.Kind.FISHING;
             case ORDER:return (screen.kind==ScreenContext.Kind.ORDER||screen.kind==ScreenContext.Kind.HELICOPTER)&&screen.counters>0&&screen.shortages==0&&screen.complete==screen.counters;
@@ -95,6 +96,7 @@ final class AutonomousJob {
             case REWARD:return -10+FreeResources.priority(label);
             case PLANT:case FEED:case PRODUCE:return k==kind(previous)?4:3;
             case FISH:case ORDER:return 5;
+            case FUNDED:return 6;
             case RETURN:return 6;
             case OPEN:return 7;
             default:return 100;
