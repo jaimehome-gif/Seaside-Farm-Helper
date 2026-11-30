@@ -34,6 +34,7 @@ public class FarmTapService extends AccessibilityService {
     private String iconReport="",rewardReport="",nextReport="";
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
     private boolean freeRewardMode;
+    private boolean manualPlay=false;
     private String readFailure="",captureFailure="",lastReadReport="";
     private View hiddenReadPanel;
     private void restoreReadPanel(){if(hiddenReadPanel!=null){hiddenReadPanel.setAlpha(1f);hiddenReadPanel=null;}}
@@ -364,6 +365,12 @@ public class FarmTapService extends AccessibilityService {
         }else geometryNotice=false;
         if(panel!=null&&panelAdvanced!=FamilyAccess.advanced()){stop();removeRecorder();hidePanel();compact=true;}
         if(recorder!=null&&!FamilyAccess.advanced()){stop();removeRecorder();}
+        // Manual mode hides every helper overlay and sends no actions. Only a fresh
+        // explicit Play and auto farm launch can resume; foreground changes cannot.
+        if(manualPlay){
+            if(farmLaunchUntil==0||SystemClock.elapsedRealtime()>=farmLaunchUntil){farmLaunchUntil=0;return;}
+            manualPlay=false;
+        }
         if(panel==null&&recorder==null&&!capturing)showPanel();
         if(farmLaunchUntil!=0 && panel!=null && !FamilyAccess.advanced()){
             boolean fresh=SystemClock.elapsedRealtime()<farmLaunchUntil;
@@ -392,6 +399,10 @@ public class FarmTapService extends AccessibilityService {
         b.setMinimumHeight(dp(40));
         row.addView(b,new LinearLayout.LayoutParams(0,dp(42),1f));
     }
+    private void playManually(){
+        farmLaunchUntil=0;manualPlay=true;FamilyAccess.lock();stop();removeRecorder();hidePanel();
+        Toast.makeText(this,"Play the game yourself. Open Farm Helper to start again.",Toast.LENGTH_LONG).show();
+    }
     private void showFamilyPanel(){
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(4),dp(3),dp(4),dp(3));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(11);status.setMaxLines(3);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -399,7 +410,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout buttons=new LinearLayout(this);
         Button help=btn(FamilyAccess.coinJob()?"Coin job":FamilyAccess.mission()!=null?"Mission help":"Farm all",this::startFamilyHelp);
         if(FamilyAccess.helpReady())familyButton(buttons,help);
-        familyButton(buttons,btn("Auto farm",this::recogniseWithoutSetup));
+        Button start=btn("Start farm",this::recogniseWithoutSetup);start.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(48,130,62)));start.setTextColor(Color.WHITE);familyButton(buttons,start);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});
         stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);
         familyButton(buttons,stop);panel.addView(buttons);
@@ -407,7 +418,7 @@ public class FarmTapService extends AccessibilityService {
         familyButton(checkRow,btn("Read screen",this::inspectScreen));
         familyButton(checkRow,btn("Free rewards",()->recogniseWithoutSetup(true)));panel.addView(checkRow);
         LinearLayout freeRow=new LinearLayout(this);
-        familyButton(freeRow,btn("Mission",this::checkMissionProgress));
+        familyButton(freeRow,btn("Play myself",this::playManually));
         familyButton(freeRow,btn("Move",()->{if(!running&&!semanticRun&&!capturing&&!readingText){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(freeRow);
         int width=Math.min(dp(220),Math.max(dp(144),dimensions().x/3));
         try{wm.addView(panel,params(width,-2,Gravity.CENTER_VERTICAL|(bottom?Gravity.LEFT:Gravity.RIGHT)));}catch(RuntimeException e){panel=null;status=null;}
@@ -617,7 +628,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void recogniseWithoutSetup(){recogniseWithoutSetup(false);}
     private void recogniseWithoutSetup(boolean rewardsOnly){
-        if(running||semanticRun||capturing||readingText||recorder!=null)return;
+        if(manualPlay||running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
         stop();farmBudget=new FarmCurrency.Budget();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=rewardsOnly?SystemClock.elapsedRealtime()+180000:Long.MAX_VALUE;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
         safetyMessage=freeRewardMode?"Looking for earned free rewards…":"Looking for ready farm jobs…";updateStatus();
@@ -662,7 +673,7 @@ public class FarmTapService extends AccessibilityService {
         if(incomplete)out.clear();semanticTreeComplete=!incomplete;return out;
     }
     private boolean semanticClick(ReadyNode target,int token){
-        if(!semanticRun||generation!=token||!semanticTextSafe||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
+        if(manualPlay||!semanticRun||generation!=token||!semanticTextSafe||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
         AccessibilityNodeInfo root=activeGameRoot();if(root==null)return false;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);
         AccessibilityNodeInfo match=null;int count=0,matches=0;boolean incomplete=false;
@@ -683,7 +694,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void semanticScan(int token,ReadyNode previous){
         if(!semanticRun||token!=generation)return;
-        if(!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced()){halt("Auto farm stopped. Check your farm.");return;}
+        if(!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced()){halt("Farm help stopped. You can play yourself.");return;}
         readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||lastScreen==null){
