@@ -42,29 +42,33 @@ final class FarmObjects {
         for(int y=0;y<h;y++){int r=0,g=0,b=0;for(int x=0;x<w;x++){int v=p[y*w+x],i=(y+1)*s+x+1;r+=(v>>16)&255;g+=(v>>8)&255;b+=v&255;R[i]=R[i-s]+r;G[i]=G[i-s]+g;B[i]=B[i-s]+b;}}
         out.red=R;out.green=G;out.blue=B;out.pixels=p.clone();
         for(Template t:T){
-            Match best=search(t,w,h,R,G,B,-1,-1,-1,192*12);
-            if(best!=null)out.found.add(best);
+            int strict=192*(harvestType(t.name)?6:8);
+            List<Match> hits=new ArrayList<>();
+            Match best=search(t,w,h,R,G,B,-1,-1,-1,192*12,hits,strict);
             if(best==null)continue;
+            out.found.add(best);
             List<Match> matches=new ArrayList<>();
             out.candidates.put(t.name,matches);
-            int strict=192*(harvestType(t.name)?6:8);
-            if(best.error<strict){
-                matches.add(best);
-                int cap=t.name.equals("wheat")?6:3;
-                for(int i=1;i<cap;i++){
-                    Match another=search(t,w,h,R,G,B,-1,-1,-1,strict,matches);
-                    if(another==null)break;
-                    matches.add(another);
+            // Stable sort preserves the scale/row/column order for equal scores.
+            hits.sort(Comparator.comparingInt(m->m.error));
+            int cap=t.name.equals("wheat")?6:3;
+            for(Match hit:hits){
+                boolean overlaps=false;
+                for(Match m:matches){
+                    if(Math.abs(hit.cx()-m.cx())<Math.max(hit.w,m.w)*0.7 &&
+                            Math.abs(hit.cy()-m.cy())<Math.max(hit.h,m.h)*0.7){overlaps=true;break;}
                 }
+                if(!overlaps)matches.add(hit);
+                if(matches.size()==cap)break;
             }
             if(t.name.equals("wheat"))out.wheatPlots.addAll(matches);
         }
         return out;
     }
     private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit){
-        return search(t,w,h,R,G,B,cx,cy,radius,limit,Collections.emptyList());
+        return search(t,w,h,R,G,B,cx,cy,radius,limit,null,0);
     }
-    private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit,List<Match> excluded){
+    private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit,List<Match> hits,int strict){
         Match best=null;int bound=limit,s=w+1;
         for(int pct:new int[]{80,90,100,110,120}){
             int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
@@ -75,15 +79,16 @@ final class FarmObjects {
             }
             for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
                 if(x==left&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-                boolean skip=false;
-                for(Match m:excluded)if(Math.abs(x+a/2-m.cx())<Math.max(a,m.w)*0.7&&Math.abs(y+b/2-m.cy())<Math.max(b,m.h)*0.7){skip=true;break;}
-                if(skip)continue;
-                int error=0;
-                for(int k=0;k<64&&error<bound;k++){
+                int error=0,cutoff=Math.max(bound,strict);
+                for(int k=0;k<64&&error<cutoff;k++){
                     int i=k%8,j=k/8,x0=x+i*a/8,x1=x+(i+1)*a/8,y0=y+j*b/8,y1=y+(j+1)*b/8,area=(x1-x0)*(y1-y0),v=t.p[k];
                     error+=Math.abs(sum(R,s,x0,y0,x1,y1)/area-((v>>16)&255))+Math.abs(sum(G,s,x0,y0,x1,y1)/area-((v>>8)&255))+Math.abs(sum(B,s,x0,y0,x1,y1)/area-(v&255));
                 }
-                if(error<bound){bound=error;best=new Match(t.name,x,y,a,b,error);}
+                if(error<bound || error<strict){
+                    Match m=new Match(t.name,x,y,a,b,error);
+                    if(error<bound){bound=error;best=m;}
+                    if(error<strict)hits.add(m);
+                }
             }
         }
         return best;
@@ -161,15 +166,19 @@ final class FarmObjects {
         if(target==null||target.name.equals("wheat")||!harvestReady(before,target)||after==null||after.pixels==null||stableAnchors(before,after,target)<2)return false;
         int old=fruitCount(before,target),now=fruitCount(after,target);
         if(now<0||now*2>old||old-now<12)return false;
-        int leaves=0,retained=0;
+        int leaves=0,retained=0,fruitToLeaf=0;
         for(int y=target.y;y<target.y+target.h;y++)for(int x=target.x;x<target.x+target.w;x++){
             int i=y*before.width+x,a=before.pixels[i],b=after.pixels[i];
-            if(!leaf(a)||fruitPixel(target.name,a))continue;
+            if(fruitPixel(target.name,a)){
+                if(leaf(b)&&!fruitPixel(target.name,b))fruitToLeaf++;
+                continue;
+            }
+            if(!leaf(a))continue;
             leaves++;
             int diff=Math.abs(((a>>16)&255)-((b>>16)&255))+Math.abs(((a>>8)&255)-((b>>8)&255))+Math.abs((a&255)-(b&255));
             if(leaf(b)&&diff<105)retained++;
         }
-        return leaves>=target.w*target.h/3&&retained*4>=leaves*3;
+        return fruitToLeaf*2>=old && leaves>=target.w*target.h/3&&retained*4>=leaves*3;
     }
     static boolean harvestChanged(Result before,Result after,Match target){
         if(target==null||!harvestReady(before,target))return false;
@@ -183,7 +192,7 @@ final class FarmObjects {
         for(Match m:before.found){
             if(m.name.equals("wheat")||m.name.equals("empty soil")||m.error>=192*10)continue;
             if(Math.hypot(m.cx()-target.cx(),m.cy()-target.cy())<Math.max(m.w,m.h)/2.0+14)continue;
-            Match again=after.nearby(m.name,m.cx(),m.cy(),3,192*10);
+            Match again=before==after ? m : after.nearby(m.name,m.cx(),m.cy(),3,192*10);
             if(m.same(again)){
                 boolean overlaps=false;for(Match old:used)if(Math.abs(old.cx()-m.cx())<(old.w+m.w)/2&&Math.abs(old.cy()-m.cy())<(old.h+m.h)/2)overlaps=true;
                 if(!overlaps){count++;used.add(m);}

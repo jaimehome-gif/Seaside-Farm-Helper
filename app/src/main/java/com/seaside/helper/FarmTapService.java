@@ -713,7 +713,7 @@ public class FarmTapService extends AccessibilityService {
             if(!semanticTreeComplete){halt(lastReadReport+"\nGame controls could not be safely inspected. No further actions.");return;}
             if(previous!=null){
                 boolean remains=false;
-                for(ReadyNode n:candidates)if(previous.key.equals(n.key))remains=true;
+                for(ReadyNode n:candidates)if(previous.label.equals(n.label)&&Rect.intersects(previous.bounds,n.bounds))remains=true;
                 if(remains){
                     if(semanticVerifyRetry++==0){safetyMessage="Waiting for the game to update…";updateStatus();main.postDelayed(()->semanticScan(token,previous),2200);return;}
                     halt("Ready control did not change. No repeat action sent.");return;
@@ -729,14 +729,16 @@ public class FarmTapService extends AccessibilityService {
                 int same=0;for(ReadyNode other:candidates)if(n.key.equals(other.key)||Rect.intersects(n.bounds,other.bounds))same++;
                 if(same==1){target=n;break;}
             }
-            if(target==null){
-                if(!freeRewardMode&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&farmObjects!=null&&farmObjects.farm()){
+            if(target==null||AutonomousJob.kind(target.label)==AutonomousJob.Kind.OPEN){
+                if(!freeRewardMode&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&farmObjects!=null&&farmObjects.farm()){
                     FarmObjects.Match wheat=FarmObjects.nextHarvest(farmObjects,visualAttempts,semanticGoals,m->visualTargetClear(farmObjects,m));
                     if(wheat!=null&&visualAttempts.size()<5){
                         if(visualBaseline!=null&&FarmObjects.stableAnchors(visualBaseline,farmObjects,visualBaselineTarget)<2){halt("Farm moved between visual jobs. Stopped.");return;}
                         tryVisualHarvest(token,farmObjects,wheat);return;
                     }
                 }
+            }
+            if(target==null){
                 if(visualHarvested>0){halt("Farm pass complete: "+visualHarvested+" visually verified harvest changes. Check inventory.");return;}
                 if(!freeRewardMode&&semanticChanges==0&&visualAttempts.isEmpty()&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
                     stop();startFamilyHelp(null,true);return;
@@ -829,14 +831,14 @@ public class FarmTapService extends AccessibilityService {
     }
     private void verifyVisualOutcome(int token,FarmObjects.Result before,FarmObjects.Match target,ArrayList<MissionGoal> rows,boolean finalRead){
         if(token!=generation||!semanticRun)return;
-        if(rows==null||!rows.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual action result unknown. No repeat.");return;}
+        if(!inGame()||FamilyAccess.advanced()||rows==null||!rows.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual action result unknown. No repeat.");return;}
         if(!FarmObjects.harvestChanged(before,farmObjects,target)){
             if(!finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2){
                 safetyMessage="Waiting for harvest animation to finish…";updateStatus();
                 main.postDelayed(()->readScreenText(after->verifyVisualOutcome(token,before,target,after,true)),2200);
                 return;
             }
-            halt("Visual tap "+visualAttempts.size()+": no verified local harvest change. No repeat.");return;
+            halt("I tapped "+target.name+" once. I could not see it change. Check your farm inventory.");return;
         }
         visualHarvested++;semanticIdle=0;
         if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visual harvest changes. Check inventory.");return;}

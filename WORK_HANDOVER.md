@@ -2,6 +2,16 @@
 
 Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
+## 3.39 development checkpoint
+
+Based on active-branch commit 8483f248. Its 3.35 PR build passed in [run 46511360941](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46511360941) with artifact 15422352855. Version 3.39 (54) advances beyond the parallel test builds.
+
+- Each object template now scans the frame once for all zooms and candidates, with score ordering, non-overlap suppression, existing caps and cancellation. Same-frame anchor counting reuses the located anchors.
+- A verified crop can take priority over opening a new panel. The five-tap cap, independent pre-tap read, stationary landmarks and stop on unknown post-tap state still apply. Small movements of overlapping semantic controls no longer count as completed work.
+- Fruit confirmation requires fruit pixels to turn into leaves as well as the surrounding canopy to stay stable. Darkening or covering the fruit alone fails verification.
+- The PR test suite now replays sanitized scenery crops from 99903.jpg and 99891.jpg. The farm crop is from the reference scene; the coastline is a separate negative. Neither is an independent after-harvest example.
+- Local native and dashboard suites passed. Check PR #1 for this commit’s signed debug APK and CI conclusion. On Android 11+, use Read screen then Farm all. Highest-priority missing evidence is still paired before/after frames and actual inventory change on the phone.
+
 ## Latest confirmed baseline
 - 3.34 commit 944bcc1fc168048133bd5974ccf8d0aaeedde076: CI passed. APK https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46506882510/artifacts/15418634899
 - 3.35: experimental pear and grape harvest candidates and local fruit/soil checks; mission-aware crop priority, skip overlay-obscured targets, extra delayed post-read without a repeat tap, background cancellable image matching; synthetic tests expanded. CI and phone tests pending. No real post-harvest fruit references yet.

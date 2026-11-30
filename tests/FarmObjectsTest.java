@@ -61,6 +61,9 @@ public final class FarmObjectsTest {
             if(red>100&&red*4>green*5&&red*20>blue*27)picked[i]=0x4b9e1c;
         }
         check(FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(picked,w,h),apple));
+        int[] obscured=orchard.clone();
+        for(int i=0;i<picked.length;i++)if(picked[i]!=orchard[i])obscured[i]=0x282830;
+        check(!FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(obscured,w,h),apple));
         check(!FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(new int[w*h],w,h),apple));
         // Synthetic fruit changes exercise the local policy; not physical gameplay evidence.
         for(int index:new int[]{2,4}){
@@ -84,6 +87,6 @@ public final class FarmObjectsTest {
             check(FarmObjects.missionPriority(fruit,java.util.Arrays.asList(MissionGoal.of(0,index==2?"pears":"grapes",0,3)))==0);
             check(FarmObjects.nextHarvest(original,new java.util.ArrayList<>(),java.util.Collections.emptyList(),m->false)==null);
         }
-        System.out.println("34 farm reference assertions passed");
+        System.out.println("Farm object and fruit occlusion checks passed");
     }
 }
