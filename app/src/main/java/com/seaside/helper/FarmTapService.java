@@ -705,13 +705,13 @@ public class FarmTapService extends AccessibilityService {
             }
             if(target==null){
                 if(!freeRewardMode&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&farmObjects!=null&&farmObjects.farm()){
-                    FarmObjects.Match wheat=FarmObjects.nextWheat(farmObjects,visualAttempts);
+                    FarmObjects.Match wheat=FarmObjects.nextHarvest(farmObjects,visualAttempts);
                     if(wheat!=null&&visualAttempts.size()<5){
                         if(visualBaseline!=null&&FarmObjects.stableAnchors(visualBaseline,farmObjects,visualBaselineTarget)<2){halt("Farm moved between visual jobs. Stopped.");return;}
-                        tryVisualWheat(token,farmObjects,wheat);return;
+                        tryVisualHarvest(token,farmObjects,wheat);return;
                     }
                 }
-                if(visualHarvested>0){halt("Farm pass complete: "+visualHarvested+" visually confirmed wheat-to-soil changes. Check inventory.");return;}
+                if(visualHarvested>0){halt("Farm pass complete: "+visualHarvested+" visually verified harvest changes. Check inventory.");return;}
                 if(!freeRewardMode&&semanticChanges==0&&visualAttempts.isEmpty()&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
                     stop();startFamilyHelp(null,true);return;
                 }
@@ -761,21 +761,21 @@ public class FarmTapService extends AccessibilityService {
     }
     // Bounded visual harvest pass. Require multiple scene references
     // on two independent clear captures, no warnings, stable target, and no overlay overlap.
-    private void tryVisualWheat(int token,FarmObjects.Result first,FarmObjects.Match initial){
-        if(initial==null||initial.error>192*6){halt(lastReadReport+"\nWheat not confirmed at strict threshold.");return;}
+    private void tryVisualHarvest(int token,FarmObjects.Result first,FarmObjects.Match initial){
+        if(initial==null||initial.error>192*6){halt(lastReadReport+"\nHarvest target not confirmed at strict threshold.");return;}
         if(FarmObjects.stableAnchors(first,first,initial)<2){halt(lastReadReport+"\nTwo distinct stable farm anchors are required.");return;}
-        safetyMessage="Checking wheat plot "+(visualAttempts.size()+1)+"/5…";updateStatus();
+        safetyMessage="Checking "+initial.name+" "+(visualAttempts.size()+1)+"/5…";updateStatus();
         main.postDelayed(()->readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||!rows.isEmpty()||!semanticTextSafe||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||farmObjects==null||!farmObjects.farm()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual harvest stopped: scene not confirmed.");return;}
-            FarmObjects.Match wheat=farmObjects.nearby("wheat",initial.cx(),initial.cy(),3,192*6);
-            if(!initial.same(wheat)){halt("Visual harvest stopped: wheat moved or uncertain.");return;}
+            FarmObjects.Match wheat=farmObjects.nearby(initial.name,initial.cx(),initial.cy(),3,192*6);
+            if(!initial.same(wheat)||(initial.name.equals("apple tree")&&!FarmObjects.appleReady(farmObjects,wheat))){halt("Visual harvest stopped: target moved or uncertain.");return;}
             int anchors=FarmObjects.stableAnchors(first,farmObjects,initial);
             Point d=dimensions();
             if(anchors<2||semanticWidth!=d.x||semanticHeight!=d.y){halt("Visual harvest stopped: farm anchors or screen size changed.");return;}
             float x=wheat.cx()*d.x/(float)farmObjects.width,y=wheat.cy()*d.y/(float)farmObjects.height;
             PointF point=new PointF(x,y);
-            if(!inGame()||dialogWarning()||FamilyAccess.advanced()||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
+            if(!inGame()||dialogWarning()||FamilyAccess.advanced()||SystemClock.elapsedRealtime()>=semanticDeadline||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
             visualAttempts.add(initial);
             if(visualBaseline==null){visualBaseline=first;visualBaselineTarget=initial;}
             Path path=new Path();path.moveTo(x,y);
@@ -786,10 +786,10 @@ public class FarmTapService extends AccessibilityService {
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
                         if(after==null||!after.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()){halt("One visual tap sent; result unknown. No retry.");return;}
-                        if(!FarmObjects.changedToSoil(first,farmObjects,initial)){halt("Visual tap "+visualAttempts.size()+": no verified wheat-to-soil change. No retry.");return;}
+                        if(!FarmObjects.harvestChanged(first,farmObjects,initial)){halt("Visual tap "+visualAttempts.size()+": no verified local harvest change. No retry.");return;}
                         visualHarvested++;semanticIdle=0;
-                        if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visually confirmed wheat-to-soil changes. Check inventory.");return;}
-                        safetyMessage=visualHarvested+" wheat plot changes verified. Looking for next plot…";updateStatus();
+                        if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visually verified harvest changes. Check inventory.");return;}
+                        safetyMessage=visualHarvested+" harvest changes verified. Looking for next job…";updateStatus();
                         main.postDelayed(()->semanticScan(token,null),1000);
                     }),1800);
                 }

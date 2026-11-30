@@ -45,6 +45,23 @@ public final class FarmObjectsTest {
         FarmObjects.Match second=FarmObjects.nextWheat(multiple,used);
         check(second!=null&&!first.same(second));
         used.add(second);check(FarmObjects.nextWheat(multiple,used)==null);
-        System.out.println("17 farm reference assertions passed");
+        int[] orchard=new int[w*h];Arrays.fill(orchard,0x85bc34);
+        draw(orchard,w,FarmObjects.T[3],285,85);
+        draw(orchard,w,FarmObjects.T[2],160,80);
+        draw(orchard,w,FarmObjects.T[1],100,155);
+        draw(orchard,w,FarmObjects.T[5],375,150);
+        FarmObjects.Result orchardBefore=FarmObjects.inspect(orchard,w,h);
+        FarmObjects.Match apple=orchardBefore.get("apple tree");
+        check(apple!=null&&FarmObjects.appleReady(orchardBefore,apple));
+        check(FarmObjects.nextHarvest(orchardBefore,new java.util.ArrayList<>())!=null);
+        check(!FarmObjects.fruitCollected(orchardBefore,orchardBefore,apple));
+        int[] picked=orchard.clone();
+        for(int y=apple.y;y<apple.y+apple.h;y++)for(int x=apple.x;x<apple.x+apple.w;x++){
+            int i=y*w+x,v=picked[i],red=(v>>16)&255,green=(v>>8)&255,blue=v&255;
+            if(red>100&&red*4>green*5&&red*20>blue*27)picked[i]=0x4b9e1c;
+        }
+        check(FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(picked,w,h),apple));
+        check(!FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(new int[w*h],w,h),apple));
+        System.out.println("22 farm reference assertions passed");
     }
 }

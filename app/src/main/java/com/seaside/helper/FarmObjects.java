@@ -21,16 +21,18 @@ final class FarmObjects {
     }
     static final class Result {
         final List<Match> found=new ArrayList<>();final List<Match> wheatPlots=new ArrayList<>();final int width,height;
-        private int[] red,green,blue;
+        private int[] red,green,blue,pixels;
+        final Map<String,List<Match>> candidates=new LinkedHashMap<>();
         Result(int w,int h){width=w;height=h;}
         Match get(String name){for(Match m:found)if(m.name.equals(name))return m;return null;}
-        boolean farm(){return found.size()>=3&&get("wheat")!=null&&(get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null);}
+        boolean farm(){return found.size()>=3&&(get("wheat")!=null||get("empty soil")!=null||get("apple tree")!=null)&&(get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null);}
+        List<Match> matches(String name){return candidates.getOrDefault(name,Collections.emptyList());}
         Match nearby(String name,int cx,int cy,int radius,int limit){
             if(red==null)return null;
             for(Template t:T)if(t.name.equals(name))return search(t,width,height,red,green,blue,cx,cy,radius,limit);
             return null;
         }
-        String message(){ArrayList<String> names=new ArrayList<>();for(Match m:found)names.add(m.name);return names.isEmpty()?"No farm reference matched.":"Visual matches: "+String.join(", ",names)+(wheatPlots.isEmpty()?"":" | "+wheatPlots.size()+" wheat candidates");}
+        String message(){ArrayList<String> names=new ArrayList<>();for(Match m:found)names.add(m.name+" ("+Math.max(1,matches(m.name).size())+")");return names.isEmpty()?"No farm reference matched.":"Visual matches: "+String.join(", ",names)+" | "+wheatPlots.size()+" wheat candidates";}
     }
     private static int sum(int[] a,int s,int x,int y,int x2,int y2){return a[y2*s+x2]-a[y*s+x2]-a[y2*s+x]+a[y*s+x];}
     static Result inspect(int[] p,int w,int h){
@@ -38,18 +40,24 @@ final class FarmObjects {
         if(p==null||w!=480||h<180||h>280||p.length!=w*h)return out;
         int s=w+1,n=s*(h+1);int[] R=new int[n],G=new int[n],B=new int[n];
         for(int y=0;y<h;y++){int r=0,g=0,b=0;for(int x=0;x<w;x++){int v=p[y*w+x],i=(y+1)*s+x+1;r+=(v>>16)&255;g+=(v>>8)&255;b+=v&255;R[i]=R[i-s]+r;G[i]=G[i-s]+g;B[i]=B[i-s]+b;}}
-        out.red=R;out.green=G;out.blue=B;
+        out.red=R;out.green=G;out.blue=B;out.pixels=p.clone();
         for(Template t:T){
             Match best=search(t,w,h,R,G,B,-1,-1,-1,192*12);
             if(best!=null)out.found.add(best);
-            if(t.name.equals("wheat")&&best!=null&&best.error<192*6){
-                out.wheatPlots.add(best);
-                for(int i=1;i<6;i++){
-                    Match another=search(t,w,h,R,G,B,-1,-1,-1,192*6,out.wheatPlots);
+            if(best==null)continue;
+            List<Match> matches=new ArrayList<>();
+            out.candidates.put(t.name,matches);
+            int strict=192*(t.name.equals("wheat")||t.name.equals("apple tree")?6:8);
+            if(best.error<strict){
+                matches.add(best);
+                int cap=t.name.equals("wheat")?6:3;
+                for(int i=1;i<cap;i++){
+                    Match another=search(t,w,h,R,G,B,-1,-1,-1,strict,matches);
                     if(another==null)break;
-                    out.wheatPlots.add(another);
+                    matches.add(another);
                 }
             }
+            if(t.name.equals("wheat"))out.wheatPlots.addAll(matches);
         }
         return out;
     }
@@ -58,7 +66,7 @@ final class FarmObjects {
     }
     private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit,List<Match> excluded){
         Match best=null;int bound=limit,s=w+1;
-        for(int pct:new int[]{90,100,110}){
+        for(int pct:new int[]{80,90,100,110,120}){
             int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
             int left=w/10,right=w-w/20-a,top=h/6,bottom=h-h/12-b;
             if(radius>=0){
@@ -90,14 +98,69 @@ final class FarmObjects {
         }
         return null;
     }
+    static Match nextHarvest(Result scene,List<Match> attempted){
+        Match wheat=nextWheat(scene,attempted);
+        if(wheat!=null)return wheat;
+        if(scene==null||!scene.farm())return null;
+        for(Match m:scene.matches("apple tree")){
+            if(!appleReady(scene,m)||stableAnchors(scene,scene,m)<2)continue;
+            boolean used=false;
+            for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=14&&Math.abs(old.cy()-m.cy())<=14){used=true;break;}
+            if(!used)return m;
+        }
+        return null;
+    }
+    private static boolean redFruit(int p){
+        int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+        return r>100&&r*4>g*5&&r*20>b*27;
+    }
+    private static boolean leaf(int p){
+        int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+        return g>65&&g*10>r*11&&g*10>b*13;
+    }
+    private static int fruitCount(Result scene,Match m){
+        if(scene==null||scene.pixels==null||m==null||m.x<0||m.y<0||m.x+m.w>scene.width||m.y+m.h>scene.height)return -1;
+        int n=0;
+        for(int y=m.y;y<m.y+m.h;y++)for(int x=m.x;x<m.x+m.w;x++)if(redFruit(scene.pixels[y*scene.width+x]))n++;
+        return n;
+    }
+    static boolean appleReady(Result scene,Match m){
+        if(m==null||!m.name.equals("apple tree")||m.error>=192*6)return false;
+        int red=fruitCount(scene,m);
+        return red>=Math.max(12,m.w*m.h/35);
+    }
+    // Experimental apple outcome: red fruit pixels drop while the same leafy canopy remains.
+    // This is local visual evidence only, not proof of inventory or readiness on a real device.
+    static boolean fruitCollected(Result before,Result after,Match target){
+        if(!appleReady(before,target)||after==null||after.pixels==null||stableAnchors(before,after,target)<2)return false;
+        int old=fruitCount(before,target),now=fruitCount(after,target);
+        if(now<0||now*2>old||old-now<12)return false;
+        int leaves=0,retained=0;
+        for(int y=target.y;y<target.y+target.h;y++)for(int x=target.x;x<target.x+target.w;x++){
+            int i=y*before.width+x,a=before.pixels[i],b=after.pixels[i];
+            if(!leaf(a))continue;
+            leaves++;
+            int diff=Math.abs(((a>>16)&255)-((b>>16)&255))+Math.abs(((a>>8)&255)-((b>>8)&255))+Math.abs((a&255)-(b&255));
+            if(leaf(b)&&diff<105)retained++;
+        }
+        return leaves>=target.w*target.h/3&&retained*4>=leaves*3;
+    }
+    static boolean harvestChanged(Result before,Result after,Match target){
+        if(target==null)return false;
+        if(target.name.equals("wheat"))return changedToSoil(before,after,target);
+        return target.name.equals("apple tree")&&fruitCollected(before,after,target);
+    }
     static int stableAnchors(Result before,Result after,Match target){
         if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;
-        int count=0;
+        int count=0;List<Match> used=new ArrayList<>();
         for(Match m:before.found){
             if(m.name.equals("wheat")||m.name.equals("empty soil")||m.error>=192*10)continue;
             if(Math.hypot(m.cx()-target.cx(),m.cy()-target.cy())<Math.max(m.w,m.h)/2.0+14)continue;
             Match again=after.nearby(m.name,m.cx(),m.cy(),3,192*10);
-            if(m.same(again))count++;
+            if(m.same(again)){
+                boolean overlaps=false;for(Match old:used)if(Math.abs(old.cx()-m.cx())<(old.w+m.w)/2&&Math.abs(old.cy()-m.cy())<(old.h+m.h)/2)overlaps=true;
+                if(!overlaps){count++;used.add(m);}
+            }
         }
         return count;
     }
