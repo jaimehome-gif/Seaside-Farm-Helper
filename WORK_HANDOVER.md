@@ -2,6 +2,10 @@
 
 Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
+## 3.41 development checkpoint
+
+Farm all can use a second tree or machine of the same kind when the strongest landmark is the crop being tapped or has disappeared. Two separate landmark kinds still have to agree. Pre-tap target and landmark checks also compare size to catch zoom changes. Selection checks mission-ranked jobs in order and stops scanning once it finds an eligible one. Semantic controls are checked again for panel changes and session expiry before activation. The five-tap limit and inventory test on the phone still apply.
+
 ## 3.40 development checkpoint
 
 [PR #1 build 46536528378](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46536528378) passed for source `f047fe70133a0380f6f531d6605367f3ac6b3085`. The signed debug APK (versionCode 55) is in [artifact 15433463412](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46536528378/artifacts/15433463412). CI checked the signature and absence of INTERNET permission. Local native, screenshot replay and dashboard tests passed.

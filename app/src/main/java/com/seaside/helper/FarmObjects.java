@@ -17,7 +17,7 @@ final class FarmObjects {
         final String name;final int x,y,w,h,error;
         Match(String name,int x,int y,int w,int h,int error){this.name=name;this.x=x;this.y=y;this.w=w;this.h=h;this.error=error;}
         int cx(){return x+w/2;}int cy(){return y+h/2;}
-        boolean same(Match b){return b!=null&&name.equals(b.name)&&Math.abs(cx()-b.cx())<=3&&Math.abs(cy()-b.cy())<=3;}
+        boolean same(Match b){return b!=null&&name.equals(b.name)&&Math.abs(w-b.w)<=1&&Math.abs(h-b.h)<=1&&Math.abs(cx()-b.cx())<=3&&Math.abs(cy()-b.cy())<=3;}
     }
     static final class Result {
         final List<Match> found=new ArrayList<>();final List<Match> wheatPlots=new ArrayList<>();final int width,height;
@@ -115,14 +115,17 @@ final class FarmObjects {
         List<Match> jobs=new ArrayList<>();
         for(String name:new String[]{"wheat","apple tree","pear tree","grapes"}){
             for(Match m:scene.matches(name)){
-                if(!harvestReady(scene,m)||!eligible.test(m)||stableAnchors(scene,scene,m)<2)continue;
+                if(m.error>=192*6)continue;
                 boolean used=false;
                 for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=14&&Math.abs(old.cy()-m.cy())<=14){used=true;break;}
                 if(!used)jobs.add(m);
             }
         }
         jobs.sort(Comparator.comparingInt((Match m)->missionPriority(m,goals)).thenComparingInt(m->m.name.equals("wheat")?0:1).thenComparingInt(m->m.error));
-        return jobs.isEmpty()?null:jobs.get(0);
+        for(Match job:jobs){
+            if(eligible.test(job)&&harvestReady(scene,job)&&stableAnchors(scene,scene,job)>=2)return job;
+        }
+        return null;
     }
     static int missionPriority(Match m,List<MissionGoal> goals){
         if(goals==null)return 1;
@@ -206,17 +209,28 @@ final class FarmObjects {
     }
     static int stableAnchors(Result before,Result after,Match target){
         if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;
-        int count=0;List<Match> used=new ArrayList<>();
-        for(Match m:before.found){
-            if(m.name.equals("wheat")||m.name.equals("empty soil")||m.error>=192*10)continue;
-            if(Math.hypot(m.cx()-target.cx(),m.cy()-target.cy())<Math.max(m.w,m.h)/2.0+14)continue;
-            Match again=before==after ? m : after.nearby(m.name,m.cx(),m.cy(),3,192*10);
-            if(m.same(again)){
-                boolean overlaps=false;for(Match old:used)if(Math.abs(old.cx()-m.cx())<(old.w+m.w)/2&&Math.abs(old.cy()-m.cy())<(old.h+m.h)/2)overlaps=true;
-                if(!overlaps){count++;used.add(m);}
+        List<Match> used=new ArrayList<>();
+        for(Match best:before.found){
+            if(best.name.equals("wheat")||best.name.equals("empty soil")||best.error>=192*10)continue;
+            List<Match> landmarks=before.matches(best.name);
+            if(landmarks.isEmpty())landmarks=Collections.singletonList(best);
+            for(Match landmark:landmarks){
+                if(overlaps(landmark,target,3))continue;
+                if(Math.hypot(landmark.cx()-target.cx(),landmark.cy()-target.cy())<Math.max(landmark.w,landmark.h)/2.0+14)continue;
+                boolean occupied=false;
+                for(Match other:used)if(overlaps(landmark,other,0)){occupied=true;break;}
+                if(occupied)continue;
+                Match again=before==after?landmark:after.nearby(landmark.name,landmark.cx(),landmark.cy(),3,192*10);
+                if(!landmark.same(again))continue;
+                used.add(landmark);
+                break; // Each kind of landmark contributes at most once.
             }
         }
-        return count;
+        return used.size();
+    }
+    private static boolean overlaps(Match a,Match b,int margin){
+        return a.x<b.x+b.w+margin&&b.x<a.x+a.w+margin&&
+                a.y<b.y+b.h+margin&&b.y<a.y+a.h+margin;
     }
     // Visual evidence only, not confirmation of server-side inventory or reward.
     static boolean changedToSoil(Result before,Result after,Match target){

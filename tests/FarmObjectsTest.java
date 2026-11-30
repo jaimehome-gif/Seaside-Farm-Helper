@@ -87,6 +87,19 @@ public final class FarmObjectsTest {
             check(FarmObjects.missionPriority(fruit,java.util.Arrays.asList(MissionGoal.of(0,index==2?"pears":"grapes",0,3)))==0);
             check(FarmObjects.nextHarvest(original,new java.util.ArrayList<>(),java.util.Collections.emptyList(),m->false)==null);
         }
+        // The closest pear is the target. A second pear and an apple can anchor the view.
+        int[] trees=before.clone();
+        draw(trees,w,FarmObjects.T[2],70,65);
+        FarmObjects.Result grove=FarmObjects.inspect(trees,w,h);
+        FarmObjects.Match pear=grove.get("pear tree");
+        check(grove.matches("pear tree").size()==2);
+        check(FarmObjects.stableAnchors(grove,grove,pear)==2);
+        int[] missingApple=trees.clone();
+        for(int y=80;y<80+FarmObjects.T[3].h;y++)
+            Arrays.fill(missingApple,y*w+355,y*w+355+FarmObjects.T[3].w,0x85bc34);
+        check(FarmObjects.stableAnchors(grove,FarmObjects.inspect(missingApple,w,h),wheat)==1);
+        FarmObjects.Match bigger=new FarmObjects.Match(wheat.name,wheat.x-3,wheat.y-3,wheat.w+6,wheat.h+6,0);
+        check(!wheat.same(bigger));
         int[] pair=FarmObjects.harvestPair(orchardBefore,FarmObjects.inspect(picked,w,h),apple);
         check(pair!=null&&pair.length==2*apple.w*apple.h);
         for(int y=0;y<apple.h;y++)for(int x=0;x<apple.w;x++){

@@ -749,13 +749,14 @@ public class FarmTapService extends AccessibilityService {
             }
             semanticIdle=0;
             final ReadyNode selected=target;
+            final ScreenContext.Kind selectedScreen=lastScreen.kind;
             safetyMessage="Checking "+selected.label+"…";updateStatus();
             // Independently read the screen again immediately before activation.
             main.postDelayed(()->{
                 if(token!=generation||!semanticRun)return;
                 readScreenText(fresh->{
                     if(token!=generation||!semanticRun)return;
-                    if(fresh==null||!semanticTextSafe||dialogWarning()){halt("Screen changed before action. Stopped.");return;}
+                    if(fresh==null||lastScreen==null||lastScreen.kind!=selectedScreen||SystemClock.elapsedRealtime()>=semanticDeadline||!semanticTextSafe||dialogWarning()){halt("Screen changed before action. Stopped.");return;}
                     ArrayList<ReadyNode> confirmed=readyNodes();
                     int matching=0;
                     for(ReadyNode n:confirmed)if(selected.key.equals(n.key)||Rect.intersects(n.bounds,selected.bounds))matching++;
@@ -812,7 +813,7 @@ public class FarmTapService extends AccessibilityService {
             PointF point=new PointF(x,y);
             if(!inGame()||dialogWarning()||FamilyAccess.advanced()||SystemClock.elapsedRealtime()>=semanticDeadline||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
             final FarmObjects.Result tapFrame=farmObjects;
-            visualAttempts.add(initial);
+            visualAttempts.add(wheat);
             if(visualBaseline==null){visualBaseline=first;visualBaselineTarget=initial;}
             Path path=new Path();path.moveTo(x,y);
             GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
