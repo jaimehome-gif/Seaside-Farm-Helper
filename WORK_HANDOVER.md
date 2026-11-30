@@ -4,6 +4,8 @@ Updated 30 November 2026. This file is the compact continuity record for ChatGPT
 
 ## 3.40 development checkpoint
 
+[PR #1 build 46536528378](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46536528378) passed for source `f047fe70133a0380f6f531d6605367f3ac6b3085`. The signed debug APK (versionCode 55) is in [artifact 15433463412](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46536528378/artifacts/15433463412). CI checked the signature and absence of INTERNET permission. Local native, screenshot replay and dashboard tests passed.
+
 Based on `a29c0f8` on the active branch. The latest comparable visual harvest now retains one private cropped before/after image of the tapped rectangle. The baseline comes from the independent frame immediately before dispatch. In Settings, open Farm tools → Last automation diagnostic → Last harvest. Compare the two halves, then check inventory in the game. Clear pictures removes the local pair. A scene change or an unreadable frame cannot supply an after picture; the review shows the timestamp of the last comparable pair.
 
 Wheat selection now excludes plots where the soil reference already matches at the intended verification point. Tests cover exact paired pixels, bounds, non-crop targets and pre-existing bare soil. No new animal, machine or spending actions were enabled. Live device inventory confirmation and independent post-harvest examples are still outstanding.
