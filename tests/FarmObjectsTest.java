@@ -26,17 +26,19 @@ public final class FarmObjectsTest {
             for(int yy=y;yy<y+3;yy++)Arrays.fill(orchard,yy*w+x,yy*w+x+3,0xc85410);
         draw(orchard,w,FarmObjects.T[1],275,180);draw(orchard,w,FarmObjects.T[2],145,130);
         FarmObjects.Result ripe=FarmObjects.inspect(orchard,w,h);
-        FarmObjects.Match tree=ripe.harvestTarget();
+        FarmObjects.Match tree=ripe.harvestTarget(java.util.Collections.emptyList());
         check(tree!=null&&tree.name.equals("apple tree"));
-        check(!ripe.applesCleared(ripe,tree));
+        check(!ripe.fruitCleared(ripe,tree));
         int[] picked=orchard.clone();
         for(int y=tree.y;y<tree.y+tree.h;y++)for(int x=tree.x;x<tree.x+tree.w;x++){
             int i=y*w+x,c=picked[i],red=(c>>16)&255,green=(c>>8)&255;
             if(red>=105 && red>green*1.55 && green>(c&255)*1.25)picked[i]=0x439115;
         }
-        check(ripe.applesCleared(FarmObjects.inspect(picked,w,h),tree));
+        check(ripe.fruitCleared(FarmObjects.inspect(picked,w,h),tree));
         Arrays.fill(picked,0x448811);
-        check(!ripe.applesCleared(FarmObjects.inspect(picked,w,h),tree));
-        System.out.println("13 farm reference assertions passed");
+        check(!ripe.fruitCleared(FarmObjects.inspect(picked,w,h),tree));
+        FarmObjects.Match next=ripe.harvestTarget(java.util.Collections.singletonList(tree));
+        check(next==null||!tree.same(next));
+        System.out.println("Farm reference assertions passed");
     }
 }

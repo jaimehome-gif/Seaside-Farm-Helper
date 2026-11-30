@@ -34,6 +34,7 @@ public class FarmTapService extends AccessibilityService {
     private String iconReport="",rewardReport="",nextReport="";
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
     private boolean freeRewardMode;
+    private boolean manualPlay=false;
     private String readFailure="",captureFailure="",lastReadReport="";
     private View hiddenReadPanel;
     private void restoreReadPanel(){if(hiddenReadPanel!=null){hiddenReadPanel.setAlpha(1f);hiddenReadPanel=null;}}
@@ -45,6 +46,9 @@ public class FarmTapService extends AccessibilityService {
     private boolean semanticRun=false,semanticTextSafe=false;
     private FarmObjects.Result farmObjects;
 
+    private FarmCurrency.Budget farmBudget=new FarmCurrency.Budget();
+    private final ArrayList<FarmObjects.Match> skippedHarvests=new ArrayList<>();
+    private final java.util.HashSet<String> skippedLabels=new java.util.HashSet<>();
     private long semanticDeadline;
     private int semanticChanges;
     private final java.util.HashSet<String> semanticAttempted=new java.util.HashSet<>();
@@ -363,6 +367,12 @@ public class FarmTapService extends AccessibilityService {
         }else geometryNotice=false;
         if(panel!=null&&panelAdvanced!=FamilyAccess.advanced()){stop();removeRecorder();hidePanel();compact=true;}
         if(recorder!=null&&!FamilyAccess.advanced()){stop();removeRecorder();}
+        // Manual mode hides every helper overlay and sends no actions. Only a fresh
+        // explicit Play and auto farm launch can resume; foreground changes cannot.
+        if(manualPlay){
+            if(farmLaunchUntil==0||SystemClock.elapsedRealtime()>=farmLaunchUntil){farmLaunchUntil=0;return;}
+            manualPlay=false;
+        }
         if(panel==null&&recorder==null&&!capturing)showPanel();
         if(farmLaunchUntil!=0 && panel!=null && !FamilyAccess.advanced()){
             boolean fresh=SystemClock.elapsedRealtime()<farmLaunchUntil;
@@ -391,6 +401,10 @@ public class FarmTapService extends AccessibilityService {
         b.setMinimumHeight(dp(40));
         row.addView(b,new LinearLayout.LayoutParams(0,dp(42),1f));
     }
+    private void playManually(){
+        farmLaunchUntil=0;manualPlay=true;FamilyAccess.lock();stop();removeRecorder();hidePanel();
+        Toast.makeText(this,"Play the game yourself. Open Farm Helper to start again.",Toast.LENGTH_LONG).show();
+    }
     private void showFamilyPanel(){
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(4),dp(3),dp(4),dp(3));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(11);status.setMaxLines(3);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -398,7 +412,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout buttons=new LinearLayout(this);
         Button help=btn(FamilyAccess.coinJob()?"Coin job":FamilyAccess.mission()!=null?"Mission help":"Farm all",this::startFamilyHelp);
         if(FamilyAccess.helpReady())familyButton(buttons,help);
-        familyButton(buttons,btn("Auto farm",this::recogniseWithoutSetup));
+        Button start=btn("Start farm",this::recogniseWithoutSetup);start.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(48,130,62)));start.setTextColor(Color.WHITE);familyButton(buttons,start);
         Button stop=btn("STOP",()->{FamilyAccess.lock();halt("Farm help stopped.");});
         stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(192,56,45)));stop.setTextColor(Color.WHITE);
         familyButton(buttons,stop);panel.addView(buttons);
@@ -406,7 +420,7 @@ public class FarmTapService extends AccessibilityService {
         familyButton(checkRow,btn("Read screen",this::inspectScreen));
         familyButton(checkRow,btn("Free rewards",()->recogniseWithoutSetup(true)));panel.addView(checkRow);
         LinearLayout freeRow=new LinearLayout(this);
-        familyButton(freeRow,btn("Mission",this::checkMissionProgress));
+        familyButton(freeRow,btn("Play myself",this::playManually));
         familyButton(freeRow,btn("Move",()->{if(!running&&!semanticRun&&!capturing&&!readingText){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(freeRow);
         int width=Math.min(dp(220),Math.max(dp(144),dimensions().x/3));
         try{wm.addView(panel,params(width,-2,Gravity.CENTER_VERTICAL|(bottom?Gravity.LEFT:Gravity.RIGHT)));}catch(RuntimeException e){panel=null;status=null;}
@@ -616,17 +630,18 @@ public class FarmTapService extends AccessibilityService {
     }
     private void recogniseWithoutSetup(){recogniseWithoutSetup(false);}
     private void recogniseWithoutSetup(boolean rewardsOnly){
-        if(running||semanticRun||capturing||readingText||recorder!=null)return;
+        if(manualPlay||running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=rewardsOnly?SystemClock.elapsedRealtime()+180000:Long.MAX_VALUE;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
+        stop();skippedHarvests.clear();skippedLabels.clear();farmBudget=new FarmCurrency.Budget();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=rewardsOnly?SystemClock.elapsedRealtime()+180000:Long.MAX_VALUE;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
         safetyMessage=freeRewardMode?"Looking for earned free rewards…":"Looking for ready farm jobs…";updateStatus();
         semanticScan(generation,null);
     }
-    // Never generate coordinate taps. A game-owned clickable node must have an exact
-    // safe semantic label or a single exact OCR label inside it, and pass two screen reads.
+    // Native controls take precedence over labels drawn on the game canvas.
     private static final class ReadyNode {
         final String label,key;final Rect bounds;
-        ReadyNode(String label,Rect bounds){this.label=label;this.bounds=new Rect(bounds);key=label+"@"+bounds.flattenToString();}
+        final FarmCurrency.Offer funded;final int balance;final boolean canvas;
+        ReadyNode(String label,Rect bounds,FarmCurrency.Offer funded,int balance){this(label,bounds,funded,balance,false);}
+        ReadyNode(String label,Rect bounds,FarmCurrency.Offer funded,int balance,boolean canvas){this.canvas=canvas;this.label=label;this.bounds=new Rect(bounds);this.funded=funded;this.balance=balance;key=(canvas?"canvas/":"")+label+"@"+bounds.flattenToString()+(funded==null?"":":"+balance);}
     }
     private ReadyNode readyNode(AccessibilityNodeInfo node){
         if(!node.isVisibleToUser()||!node.isEnabled()||!node.isClickable()||node.isEditable()||node.getPackageName()==null||!GAME.contentEquals(node.getPackageName()))return null;
@@ -639,25 +654,66 @@ public class FarmTapService extends AccessibilityService {
         String visual=AutonomousJob.ocrLabel(semanticLines,box.left,box.top,box.right,box.bottom,semanticWidth,semanticHeight);
         if(label==null){if(!AutonomousJob.norm(node.getText()).isEmpty()||!AutonomousJob.norm(node.getContentDescription()).isEmpty())return null;label=visual;}
         if(label==null||(visual!=null&&!label.equals(visual))||!AutonomousJob.allowed(label,lastScreen,label.equals(visual)))return null;
-        return new ReadyNode(label,box);
+        FarmCurrency.Offer funded=FarmCurrency.offer(label);
+        int balance=funded==null?-1:FarmCurrency.balance(funded,semanticLines,semanticWidth,semanticHeight);
+        if(funded!=null&&(freeRewardMode||!label.equals(visual)||!farmBudget.can(funded,balance)))return null;
+        return new ReadyNode(label,box,funded,balance);
     }
     private ArrayList<ReadyNode> readyNodes(){
         semanticTreeComplete=false;ArrayList<ReadyNode> out=new ArrayList<>();AccessibilityNodeInfo root=activeGameRoot();if(root==null)return out;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);int count=0;
-        boolean incomplete=false;
+        boolean incomplete=false;ArrayList<Rect> canvases=new ArrayList<>();
         try{while(!queue.isEmpty()){
             if(count++>=250){incomplete=true;break;}
             AccessibilityNodeInfo n=queue.remove();
             try{if(n.isVisibleToUser()&&(AutonomousJob.danger(n.getText())||AutonomousJob.danger(n.getContentDescription()))){incomplete=true;break;}
+                if(!freeRewardMode && n.isClickable() && n.isEnabled() && n.isVisibleToUser() && !n.isEditable()
+                        && GAME.contentEquals(n.getPackageName()==null?"":n.getPackageName())){
+                    Rect box=new Rect();n.getBoundsInScreen(box);
+                    if(box.width()>=semanticWidth*.75 && box.height()>=semanticHeight*.75)canvases.add(box);
+                }
                 ReadyNode candidate=readyNode(n);if(candidate!=null)out.add(candidate);
                 if(n.getChildCount()>40){incomplete=true;break;}
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)queue.add(child);}
             }finally{n.recycle();}
         }}finally{while(!queue.isEmpty())queue.remove().recycle();}
-        if(incomplete)out.clear();semanticTreeComplete=!incomplete;return out;
+        if(incomplete)out.clear();
+        else if(canvases.size()==1 && semanticTextSafe && (lastScreen.kind!=ScreenContext.Kind.UNKNOWN ||
+                (farmObjects!=null && farmObjects.found.size()>=3)))addCanvasJobs(out,canvases.get(0));
+        semanticTreeComplete=!incomplete;return out;
+    }
+    private void addCanvasJobs(ArrayList<ReadyNode> out,Rect canvas){
+        Point display=dimensions();
+        if(display.x!=semanticWidth || display.y!=semanticHeight)return;
+        for(MissionRows.Line line:semanticLines){
+            if(!line.valid(display.x,display.y))continue;
+            Rect box=new Rect(line.left,line.top,line.right,line.bottom);
+            String label=AutonomousJob.ocrLabel(semanticLines,box.left,box.top,box.right,box.bottom,display.x,display.y);
+            if(label==null || FarmCurrency.offer(label)!=null || !AutonomousJob.allowed(label,lastScreen,true)
+                    || !canvas.contains(box) || box.width()>display.x/2 || box.height()>display.y/8 || box.height()<dp(6)
+                    || overlapsPanel(new PointF(box.centerX(),box.centerY()),dp(16)))continue;
+            if(out.stream().noneMatch(n->Rect.intersects(n.bounds,box)))out.add(new ReadyNode(label,box,null,-1,true));
+        }
+    }
+    private void tapCanvasLabel(ReadyNode target,int token){
+        if(token!=generation || !semanticRun || manualPlay || !inGame() || dialogWarning() || FamilyAccess.advanced()){
+            halt("Farm paused.");return;
+        }
+        Path path=new Path();path.moveTo(target.bounds.centerX(),target.bounds.centerY());
+        GestureDescription tap=new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
+        boolean sent=dispatchGesture(tap,new GestureResultCallback(){
+            @Override public void onCompleted(GestureDescription gesture){
+                if(token==generation)main.postDelayed(()->semanticScan(token,target),1800);
+            }
+            @Override public void onCancelled(GestureDescription gesture){
+                if(token==generation)halt("That tap was interrupted.");
+            }
+        },main);
+        if(!sent)halt("The game did not accept the tap.");
     }
     private boolean semanticClick(ReadyNode target,int token){
-        if(!semanticRun||generation!=token||!semanticTextSafe||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
+        if(manualPlay||!semanticRun||generation!=token||!semanticTextSafe||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
         AccessibilityNodeInfo root=activeGameRoot();if(root==null)return false;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);
         AccessibilityNodeInfo match=null;int count=0,matches=0;boolean incomplete=false;
@@ -678,7 +734,7 @@ public class FarmTapService extends AccessibilityService {
     }
     private void semanticScan(int token,ReadyNode previous){
         if(!semanticRun||token!=generation)return;
-        if(!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced()){halt("Auto farm stopped. Check your farm.");return;}
+        if(!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced()){halt("Farm help stopped. You can play yourself.");return;}
         readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||lastScreen==null){
@@ -696,14 +752,22 @@ public class FarmTapService extends AccessibilityService {
             ArrayList<ReadyNode> candidates=readyNodes();
             if(!semanticTreeComplete){halt(lastReadReport+"\nGame controls could not be safely inspected. No further actions.");return;}
             if(previous!=null){
+                if(previous.funded!=null){
+                    int after=FarmCurrency.balance(previous.funded,semanticLines,semanticWidth,semanticHeight);
+                    if(!farmBudget.verify(previous.funded,previous.balance,after)){halt("I could not check the game coins or RC. No more spending.");return;}
+                }
                 boolean remains=false;
                 for(ReadyNode n:candidates)if(previous.label.equals(n.label)&&Rect.intersects(previous.bounds,n.bounds))remains=true;
                 if(remains){
+                    if(previous.funded!=null){halt("Game currency changed, but the job is still showing. I have stopped.");return;}
                     if(semanticVerifyRetry++==0){safetyMessage="Waiting for the game to update…";updateStatus();main.postDelayed(()->semanticScan(token,previous),2200);return;}
-                    halt("Ready control did not change. No repeat action sent.");return;
+                    if(freeRewardMode){halt("That reward is still showing.");return;}
+                    skippedLabels.add(previous.label);
+                    semanticVerifyRetry=0;
+                    main.postDelayed(()->semanticScan(token,null),1200);return;
                 }
                 AutonomousJob.Kind kind=AutonomousJob.kind(previous.label);
-                if(kind==AutonomousJob.Kind.HARVEST||kind==AutonomousJob.Kind.COLLECT)
+                if(previous.funded==null && !freeRewardMode && kind!=AutonomousJob.Kind.OPEN && kind!=AutonomousJob.Kind.REWARD)
                     semanticAttempted.remove(previous.key);
                 semanticChanges++;semanticVerifyRetry=0;
             }
@@ -712,15 +776,17 @@ public class FarmTapService extends AccessibilityService {
             final String previousLabel=previous==null?null:previous.label;
             candidates.sort(java.util.Comparator.comparingInt(n->freeRewardMode?FreeResources.priority(n.label):AutonomousJob.priority(n.label,previousLabel,semanticGoals)));
             for(ReadyNode n:candidates){
-                if(semanticAttempted.contains(n.key)||(freeRewardMode&&!FreeResources.inRewardMode(n.label)))continue;
+                if(skippedLabels.contains(n.label)||semanticAttempted.contains(n.key)||(freeRewardMode&&!FreeResources.inRewardMode(n.label)))continue;
                 int same=0;for(ReadyNode other:candidates)if(n.key.equals(other.key)||Rect.intersects(n.bounds,other.bounds))same++;
                 if(same==1){target=n;break;}
             }
-            if(target==null){
-                if(!freeRewardMode && candidates.isEmpty() && lastScreen.kind==ScreenContext.Kind.UNKNOWN &&
-                   farmObjects!=null && farmObjects.harvestTarget()!=null){
-                    tryVisualHarvest(token,farmObjects,farmObjects.harvestTarget());return;
+            if(target==null || AutonomousJob.kind(target.label)==AutonomousJob.Kind.OPEN){
+                if(!freeRewardMode && lastScreen.kind==ScreenContext.Kind.UNKNOWN &&
+                   farmObjects!=null && farmObjects.harvestTarget(skippedHarvests)!=null){
+                    tryVisualHarvest(token,farmObjects,farmObjects.harvestTarget(skippedHarvests));return;
                 }
+            }
+            if(target==null){
                 if(!freeRewardMode){waitForFarm(token);return;}
                 if(semanticIdle++<2){safetyMessage="Waiting for ready jobs…";updateStatus();main.postDelayed(()->semanticScan(token,null),5000);return;}
                 String report=semanticChanges>0?"Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.":"No verified ready game controls found. No actions sent.";
@@ -745,15 +811,16 @@ public class FarmTapService extends AccessibilityService {
                         return;
                     }
                     semanticAttempted.add(selected.key);
+                    if(selected.canvas){tapCanvasLabel(selected,token);return;}
                     if(!semanticClick(selected,token)){halt("Ready control changed or could not be activated. Stopped.");return;}
-                    safetyMessage="Checking farm after action…";updateStatus();
+                    safetyMessage=selected.funded==null?"Checking the farm…":"Checking game "+(selected.funded.rc?"RC":"coins")+"…";updateStatus();
                     main.postDelayed(()->semanticScan(token,selected),1800);
                 });
             },700);
         });
     }
     private void waitForFarm(int token){
-        safetyMessage="Waiting for a clear, ready farm job…";updateStatus();
+        safetyMessage="Waiting for the next farm job…";updateStatus();
         main.postDelayed(()->semanticScan(token,null),15000);
     }
     private int[] gameNodeStats(){
@@ -778,19 +845,20 @@ public class FarmTapService extends AccessibilityService {
     // One outstanding visual harvest at a time. Require multiple scene references
     // on two independent clear captures, no warnings, stable target, and no overlay overlap.
     private void tryVisualHarvest(int token,FarmObjects.Result first,FarmObjects.Match initial){
-        boolean orchard=initial.name.equals("apple tree");
-        safetyMessage=orchard?"Checking apples before harvest…":"Checking wheat before harvest…";updateStatus();
+        boolean orchard=!initial.name.equals("wheat");
+        safetyMessage=orchard?"Checking "+initial.name+"…":"Checking wheat before harvest…";updateStatus();
         main.postDelayed(()->readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||!rows.isEmpty()||!semanticTextSafe||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||farmObjects==null||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual harvest stopped: scene not confirmed.");return;}
-            FarmObjects.Match confirmed=farmObjects.harvestTarget();
+            FarmObjects.Match confirmed=farmObjects.harvestTarget(skippedHarvests);
             if(!initial.same(confirmed)){waitForFarm(token);return;}
             int anchors=0;for(FarmObjects.Match m:first.found)if(!m.name.equals(initial.name)&&m.same(farmObjects.get(m.name)))anchors++;
             Point d=dimensions();
             if(anchors<2||semanticWidth!=d.x||semanticHeight!=d.y){halt("Visual harvest stopped: farm anchors or screen size changed.");return;}
             float x=confirmed.cx()*d.x/(float)farmObjects.width,y=confirmed.cy()*d.y/(float)farmObjects.height;
             PointF point=new PointF(x,y);
-            if(!inGame()||dialogWarning()||FamilyAccess.advanced()||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
+            if(!inGame()||dialogWarning()||FamilyAccess.advanced()||manualPlay){halt("Farm paused.");return;}
+            if(overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){skippedHarvests.add(initial);main.postDelayed(()->semanticScan(token,null),1000);return;}
             Path path=new Path();path.moveTo(x,y);
             GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,55)).build();
             boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
@@ -801,13 +869,15 @@ public class FarmTapService extends AccessibilityService {
 
                         if(after==null||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN){halt("One visual tap sent; result unknown. No retry.");return;}
                         int retained=0;for(FarmObjects.Match m:first.found)if(!m.name.equals(initial.name)&&m.same(farmObjects.get(m.name)))retained++;
-                        if(!after.isEmpty()||!semanticTextSafe||dialogWarning()||!inGame()||
-                           retained<2||!(orchard?first.applesCleared(farmObjects,initial):
+                        if(!after.isEmpty()||!semanticTextSafe||dialogWarning()||!inGame()||retained<2){halt("The farm view changed. I paused.");return;}
+                        if(!(orchard?first.fruitCleared(farmObjects,initial):
                                !initial.same(farmObjects.get("wheat"))&&farmObjects.soilAt(initial))){
-                            halt(orchard?"Tapped apple tree. Fruit removal unconfirmed. Stopped.":"Tapped wheat. Empty plot not confirmed. Stopped.");return;
+                            skippedHarvests.add(initial);
+                            safetyMessage="I’ll leave this one and look for another job.";updateStatus();
+                            main.postDelayed(()->semanticScan(token,null),1200);return;
                         }
                         semanticChanges++;
-                        safetyMessage=orchard?"Apples cleared. Looking for the next job…":"Empty plot confirmed. Looking for the next job…";updateStatus();
+                        safetyMessage=orchard?"Fruit picked. Looking for another job…":"Empty plot confirmed. Looking for the next job…";updateStatus();
                         main.postDelayed(()->semanticScan(token,null),1200);
                     }),1800);
                 }

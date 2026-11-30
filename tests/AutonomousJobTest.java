@@ -50,6 +50,21 @@ public final class AutonomousJobTest {
         check(AutonomousJob.priority("Open missions",null,null)>AutonomousJob.priority("Collect ready milk",null,null));
         check(!safe("12 chests will show each day","8/12"));
         check(!AutonomousJob.allowed("Claim free 1 RC",screen("12 chests will show each day"),true));
-        System.out.println("40 autonomous job assertions passed");
+        check(AutonomousJob.kind("Harvest ready pears")==AutonomousJob.Kind.HARVEST);
+        check(AutonomousJob.kind("Collect ready bread")==AutonomousJob.Kind.COLLECT);
+        check(AutonomousJob.kind("Feed duck from stock free")==AutonomousJob.Kind.FEED);
+        check(AutonomousJob.kind("Produce cream from stock free")==AutonomousJob.Kind.PRODUCE);
+        check(AutonomousJob.kind("Water wheat with owned water free")==AutonomousJob.Kind.TEND);
+        check(safe("Seaside","Water wheat with owned water free"));
+        check(!safe("Seaside","Water wheat","£1.99"));
+        check(!safe("Seaside","Confirm payment"));
+        check(AutonomousJob.kind("Open farm shop")==AutonomousJob.Kind.OPEN);
+        check(AutonomousJob.kind("Deliver stocked helicopter order free")==AutonomousJob.Kind.ORDER);
+        check(AutonomousJob.allowed("Deliver stocked helicopter order free",screen("Helicopter orders","4/4"),true));
+        check(!AutonomousJob.allowed("Deliver stocked helicopter order free",screen("Helicopter orders","3/4"),true));
+        check(AutonomousJob.allowed("Produce cheese from stock free",screen("Kitchen","4/4"),true));
+        check(!AutonomousJob.allowed("Produce cheese from stock free",screen("Kitchen","3/4"),true));
+        check(AutonomousJob.kind("Open kitchen")==AutonomousJob.Kind.OPEN);
+        System.out.println("Autonomous job assertions passed");
     }
 }
