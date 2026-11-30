@@ -3,6 +3,8 @@
 Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
 ## Latest confirmed baseline
+- 3.34 commit 944bcc1fc168048133bd5974ccf8d0aaeedde076: CI passed. APK https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46506882510/artifacts/15418634899
+- 3.35: experimental pear and grape harvest candidates and local fruit/soil checks; mission-aware crop priority, skip overlay-obscured targets, extra delayed post-read without a repeat tap, background cancellable image matching; synthetic tests expanded. CI and phone tests pending. No real post-harvest fruit references yet.
 - 3.33 commit 38b802cf43163efc5058bca015208ddad090ae16: CI passed. APK https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46486926768/artifacts/15409184751
 - 3.34: wider template zoom range, multiple reference matches per object, experimental apple harvest after wheat with strict template + red fruit presence, post-check for fruit reduction and retained canopy with independent stationary anchors. No real apple post-harvest reference yet; synthetic tests only. Other objects still read-only. CI pending.
 - Version 3.32, commit 13021bae18ba78679c130d45396da744d8504b40: all CI checks passed. APK https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46486290072/artifacts/15410511629
@@ -23,7 +25,7 @@ Updated 30 November 2026. This file is the compact continuity record for ChatGPT
 ## Acceptance criteria and next work
 1. Install newest successfully built APK; Android Accessibility enabled manually. Open clear main farm, tap Read screen; expect visual matches and readable text. Tap Farm all and record status before/after a wheat action. Confirm actual inventory change on phone.
 2. If visual matcher misses, collect clear screenshots of the SAME crop at multiple zooms, and before/after harvest. Add independent real-image crops as fixtures; synthetic matching alone is not proof. Keep screenshots local or sanitized; never store unrelated phone info.
-3. Improve matching for additional crops using actual readiness and post-harvest examples. Only enable bounded action after positive/negative tests and explicit state verification. 3.33 allows up to five experimental wheat actions per session, advancing only after visual evidence; 3.34 adds experimental apple collection; other object references read-only. No evidence yet for reliable automatic planting/feeding/production.
+3. Improve matching for additional crops using actual readiness and post-harvest examples. Only enable bounded action after positive/negative tests and explicit state verification. 3.33 allows up to five experimental wheat actions per session, advancing only after visual evidence; 3.35 adds experimental apple, pear and grape collection; other object references read-only. No evidence yet for reliable automatic planting/feeding/production.
 4. Implement repeated verified jobs, navigation, reward collection, mission fulfilment incrementally using real screen states. Keep all existing planners and manual routines. Do not claim unlimited coins/RC or paid unlocks; earn rewards legitimately, exchanges manual.
 5. At each checkpoint, record version, commit, build URL, tests, artifact, known blockers here. User explicitly requests multiple meaningful changes per build and has limited Work turns; batch improvements and leave clear handover instead of asking repeated questions.
 

@@ -62,6 +62,28 @@ public final class FarmObjectsTest {
         }
         check(FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(picked,w,h),apple));
         check(!FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(new int[w*h],w,h),apple));
-        System.out.println("22 farm reference assertions passed");
+        // Synthetic fruit changes exercise the local policy; not physical gameplay evidence.
+        for(int index:new int[]{2,4}){
+            int[] field=new int[w*h];Arrays.fill(field,0x85bc34);
+            draw(field,w,FarmObjects.T[index],285,85);
+            draw(field,w,FarmObjects.T[3],160,80);
+            draw(field,w,FarmObjects.T[1],100,155);
+            draw(field,w,FarmObjects.T[5],375,150);
+            FarmObjects.Result original=FarmObjects.inspect(field,w,h);
+            FarmObjects.Match fruit=original.get(FarmObjects.T[index].name);
+            check(fruit!=null&&FarmObjects.harvestReady(original,fruit));
+            check(!FarmObjects.harvestChanged(original,original,fruit));
+            int[] collected=field.clone();
+            for(int y=fruit.y;y<fruit.y+fruit.h;y++)for(int x=fruit.x;x<fruit.x+fruit.w;x++){
+                int i=y*w+x,v=collected[i],red=(v>>16)&255,green=(v>>8)&255,blue=v&255;
+                boolean isFruit=index==2?red>=110&&green>=130&&red*100>=green*65&&red*100<=green*105&&blue*2<green:red>=50&&blue>=45&&red*10>green*12&&blue*10>green*11;
+                if(isFruit)collected[i]=0x25822c;
+            }
+            check(FarmObjects.harvestChanged(original,FarmObjects.inspect(collected,w,h),fruit));
+            check(!FarmObjects.harvestChanged(original,FarmObjects.inspect(new int[w*h],w,h),fruit));
+            check(FarmObjects.missionPriority(fruit,java.util.Arrays.asList(MissionGoal.of(0,index==2?"pears":"grapes",0,3)))==0);
+            check(FarmObjects.nextHarvest(original,new java.util.ArrayList<>(),java.util.Collections.emptyList(),m->false)==null);
+        }
+        System.out.println("34 farm reference assertions passed");
     }
 }

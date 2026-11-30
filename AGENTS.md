@@ -11,7 +11,7 @@
 
 ## Code map
 - FarmTapService.java: foreground guard, capture, OCR, overlay, semantic/visual actions, STOP.
-- FarmObjects.java: 7 screenshot-based RGB templates and localized wheat-to-soil checks and experimental apple fruit/canopy verification.
+- FarmObjects.java: 7 screenshot-based RGB templates and localized wheat-to-soil checks and experimental apple, pear and grape fruit/canopy verification; cancellable worker for full-screen matching.
 - VisualFarm.java: blur and chest visual diagnostics.
 - AutonomousJob.java / FreeResources.java: strict semantic eligibility, earned reward mode.
 - ScreenContext.java / MissionGoal.java / MissionRows.java: panel recognition.

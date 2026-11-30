@@ -25,7 +25,7 @@ final class FarmObjects {
         final Map<String,List<Match>> candidates=new LinkedHashMap<>();
         Result(int w,int h){width=w;height=h;}
         Match get(String name){for(Match m:found)if(m.name.equals(name))return m;return null;}
-        boolean farm(){return found.size()>=3&&(get("wheat")!=null||get("empty soil")!=null||get("apple tree")!=null)&&(get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null);}
+        boolean farm(){return found.size()>=3&&(get("wheat")!=null||get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null||get("grapes")!=null)&&(get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null||get("grapes")!=null);}
         List<Match> matches(String name){return candidates.getOrDefault(name,Collections.emptyList());}
         Match nearby(String name,int cx,int cy,int radius,int limit){
             if(red==null)return null;
@@ -47,7 +47,7 @@ final class FarmObjects {
             if(best==null)continue;
             List<Match> matches=new ArrayList<>();
             out.candidates.put(t.name,matches);
-            int strict=192*(t.name.equals("wheat")||t.name.equals("apple tree")?6:8);
+            int strict=192*(harvestType(t.name)?6:8);
             if(best.error<strict){
                 matches.add(best);
                 int cap=t.name.equals("wheat")?6:3;
@@ -74,6 +74,7 @@ final class FarmObjects {
                 top=Math.max(top,cy-radius-b/2);bottom=Math.min(bottom,cy+radius-b/2);
             }
             for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
+                if(x==left&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
                 boolean skip=false;
                 for(Match m:excluded)if(Math.abs(x+a/2-m.cx())<Math.max(a,m.w)*0.7&&Math.abs(y+b/2-m.cy())<Math.max(b,m.h)*0.7){skip=true;break;}
                 if(skip)continue;
@@ -98,21 +99,46 @@ final class FarmObjects {
         }
         return null;
     }
-    static Match nextHarvest(Result scene,List<Match> attempted){
-        Match wheat=nextWheat(scene,attempted);
-        if(wheat!=null)return wheat;
-        if(scene==null||!scene.farm())return null;
-        for(Match m:scene.matches("apple tree")){
-            if(!appleReady(scene,m)||stableAnchors(scene,scene,m)<2)continue;
-            boolean used=false;
-            for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=14&&Math.abs(old.cy()-m.cy())<=14){used=true;break;}
-            if(!used)return m;
-        }
-        return null;
+    static boolean harvestType(String name){
+        return "wheat".equals(name)||"apple tree".equals(name)||"pear tree".equals(name)||"grapes".equals(name);
     }
-    private static boolean redFruit(int p){
+    static Match nextHarvest(Result scene,List<Match> attempted){
+        return nextHarvest(scene,attempted,Collections.emptyList(),m->true);
+    }
+    static Match nextHarvest(Result scene,List<Match> attempted,List<MissionGoal> goals,java.util.function.Predicate<Match> eligible){
+        if(scene==null||!scene.farm())return null;
+        List<Match> jobs=new ArrayList<>();
+        for(String name:new String[]{"wheat","apple tree","pear tree","grapes"}){
+            for(Match m:scene.matches(name)){
+                if(!harvestReady(scene,m)||!eligible.test(m)||stableAnchors(scene,scene,m)<2)continue;
+                boolean used=false;
+                for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=14&&Math.abs(old.cy()-m.cy())<=14){used=true;break;}
+                if(!used)jobs.add(m);
+            }
+        }
+        jobs.sort(Comparator.comparingInt((Match m)->missionPriority(m,goals)).thenComparingInt(m->m.name.equals("wheat")?0:1).thenComparingInt(m->m.error));
+        return jobs.isEmpty()?null:jobs.get(0);
+    }
+    static int missionPriority(Match m,List<MissionGoal> goals){
+        if(goals==null)return 1;
+        for(MissionGoal g:goals){
+            if(g==null||g.remaining()==0||(g.action!=0&&g.action!=2))continue;
+            String item=g.itemKey();
+            if(m.name.equals("wheat")&&item.equals("wheat")||
+               m.name.equals("apple tree")&&(item.equals("apple")||item.equals("apples"))||
+               m.name.equals("pear tree")&&(item.equals("pear")||item.equals("pears"))||
+               m.name.equals("grapes")&&(item.equals("grape")||item.equals("grapes")))return 0;
+        }
+        return 1;
+    }
+    private static boolean fruitPixel(String name,int p){
         int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
-        return r>100&&r*4>g*5&&r*20>b*27;
+        switch(name){
+            case "apple tree":return r>100&&r*4>g*5&&r*20>b*27;
+            case "pear tree":return r>=110&&g>=130&&r*100>=g*65&&r*100<=g*105&&b*2<g;
+            case "grapes":return r>=50&&b>=45&&r*10>g*12&&b*10>g*11;
+            default:return false;
+        }
     }
     private static boolean leaf(int p){
         int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
@@ -121,24 +147,24 @@ final class FarmObjects {
     private static int fruitCount(Result scene,Match m){
         if(scene==null||scene.pixels==null||m==null||m.x<0||m.y<0||m.x+m.w>scene.width||m.y+m.h>scene.height)return -1;
         int n=0;
-        for(int y=m.y;y<m.y+m.h;y++)for(int x=m.x;x<m.x+m.w;x++)if(redFruit(scene.pixels[y*scene.width+x]))n++;
+        for(int y=m.y;y<m.y+m.h;y++)for(int x=m.x;x<m.x+m.w;x++)if(fruitPixel(m.name,scene.pixels[y*scene.width+x]))n++;
         return n;
     }
-    static boolean appleReady(Result scene,Match m){
-        if(m==null||!m.name.equals("apple tree")||m.error>=192*6)return false;
-        int red=fruitCount(scene,m);
-        return red>=Math.max(12,m.w*m.h/35);
+    static boolean appleReady(Result scene,Match m){return m!=null&&m.name.equals("apple tree")&&harvestReady(scene,m);}
+    static boolean harvestReady(Result scene,Match m){
+        if(scene==null||m==null||!harvestType(m.name)||m.error>=192*6)return false;
+        if(m.name.equals("wheat"))return true;
+        return fruitCount(scene,m)>=Math.max(12,m.w*m.h/35);
     }
-    // Experimental apple outcome: red fruit pixels drop while the same leafy canopy remains.
-    // This is local visual evidence only, not proof of inventory or readiness on a real device.
+    // Hypothesized visual state change, not proof of an actual inventory increase.
     static boolean fruitCollected(Result before,Result after,Match target){
-        if(!appleReady(before,target)||after==null||after.pixels==null||stableAnchors(before,after,target)<2)return false;
+        if(target==null||target.name.equals("wheat")||!harvestReady(before,target)||after==null||after.pixels==null||stableAnchors(before,after,target)<2)return false;
         int old=fruitCount(before,target),now=fruitCount(after,target);
         if(now<0||now*2>old||old-now<12)return false;
         int leaves=0,retained=0;
         for(int y=target.y;y<target.y+target.h;y++)for(int x=target.x;x<target.x+target.w;x++){
             int i=y*before.width+x,a=before.pixels[i],b=after.pixels[i];
-            if(!leaf(a))continue;
+            if(!leaf(a)||fruitPixel(target.name,a))continue;
             leaves++;
             int diff=Math.abs(((a>>16)&255)-((b>>16)&255))+Math.abs(((a>>8)&255)-((b>>8)&255))+Math.abs((a&255)-(b&255));
             if(leaf(b)&&diff<105)retained++;
@@ -146,9 +172,10 @@ final class FarmObjects {
         return leaves>=target.w*target.h/3&&retained*4>=leaves*3;
     }
     static boolean harvestChanged(Result before,Result after,Match target){
-        if(target==null)return false;
+        if(target==null||!harvestReady(before,target))return false;
         if(target.name.equals("wheat"))return changedToSoil(before,after,target);
-        return target.name.equals("apple tree")&&fruitCollected(before,after,target);
+        if(target.name.equals("grapes")&&changedToSoil(before,after,target))return true;
+        return fruitCollected(before,after,target);
     }
     static int stableAnchors(Result before,Result after,Match target){
         if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;
@@ -167,7 +194,8 @@ final class FarmObjects {
     // Visual evidence only, not confirmation of server-side inventory or reward.
     static boolean changedToSoil(Result before,Result after,Match target){
         if(stableAnchors(before,after,target)<2)return false;
-        if(after.nearby("wheat",target.cx(),target.cy(),7,192*12)!=null)return false;
+        if(!target.name.equals("wheat")&&!target.name.equals("grapes"))return false;
+        if(after.nearby(target.name,target.cx(),target.cy(),7,192*12)!=null)return false;
         int soilY=target.y+target.h-3;
         Match oldSoil=before.nearby("empty soil",target.cx(),soilY,7,192*8);
         Match newSoil=after.nearby("empty soil",target.cx(),soilY,7,192*8);
