@@ -70,9 +70,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > /tmp/helper-permissions.txt
           if grep -q "android.permission.INTERNET" /tmp/helper-permissions.txt; then echo "Unexpected INTERNET permission"; exit 1; fi
-          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.31.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.32.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seaside-farm-helper-debug
-          path: Seaside-Farm-Helper-3.31.apk
+          path: Seaside-Farm-Helper-3.32.apk
           if-no-files-found: error

@@ -20,7 +20,16 @@ final class FarmObjects {
         boolean same(Match b){return b!=null&&name.equals(b.name)&&Math.abs(cx()-b.cx())<=3&&Math.abs(cy()-b.cy())<=3;}
     }
     static final class Result {
-        final List<Match> found=new ArrayList<>();final int width,height;
+        final List<Match> found=new ArrayList<>();
+        final List<Match> strictSoil=new ArrayList<>();
+        final int width,height;
+        boolean soilAt(Match wheat){
+            for(Match soil:strictSoil){
+                if(Math.abs(soil.cx()-wheat.cx())<=wheat.w/3 &&
+                   Math.abs(soil.cy()-(wheat.y+wheat.h-soil.h/2))<=soil.h/2)return true;
+            }
+            return false;
+        }
         Result(int w,int h){width=w;height=h;}
         Match get(String name){for(Match m:found)if(m.name.equals(name))return m;return null;}
         boolean farm(){return found.size()>=3&&get("wheat")!=null&&(get("empty soil")!=null||get("apple tree")!=null||get("pear tree")!=null);}
@@ -37,10 +46,13 @@ final class FarmObjects {
                 int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
                 for(int y=h/6;y+b<h-h/12;y++)for(int x=w/10;x+a<w-w/20;x++){
                     int error=0;
-                    for(int k=0;k<64&&error<bound;k++){
+                    int limit=t.name.equals("empty soil")?Math.max(bound,192*6+1):bound;
+                    for(int k=0;k<64&&error<limit;k++){
                         int i=k%8,j=k/8,x0=x+i*a/8,x1=x+(i+1)*a/8,y0=y+j*b/8,y1=y+(j+1)*b/8,area=(x1-x0)*(y1-y0),v=t.p[k];
                         error+=Math.abs(sum(R,s,x0,y0,x1,y1)/area-((v>>16)&255))+Math.abs(sum(G,s,x0,y0,x1,y1)/area-((v>>8)&255))+Math.abs(sum(B,s,x0,y0,x1,y1)/area-(v&255));
                     }
+                    if(t.name.equals("empty soil")&&error<=192*6)
+                        out.strictSoil.add(new Match(t.name,x,y,a,b,error));
                     if(error<bound){bound=error;best=new Match(t.name,x,y,a,b,error);}
                 }
             }

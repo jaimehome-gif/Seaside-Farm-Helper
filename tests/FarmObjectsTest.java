@@ -12,6 +12,13 @@ public final class FarmObjectsTest {
         FarmObjects.Result r=FarmObjects.inspect(p,w,h);
         check(r.farm());check(r.get("wheat").cx()==294);check(r.get("empty soil")!=null);check(r.get("pear tree")!=null);
         check(r.get("wheat").same(r.get("wheat")));check(!r.get("wheat").same(r.get("pear tree")));
-        System.out.println("7 farm reference assertions passed");
+        FarmObjects.Match wheat=r.get("wheat");
+        check(!r.soilAt(wheat));
+        Arrays.fill(p,0x85bc34);
+        draw(p,w,FarmObjects.T[1],282,135);
+        draw(p,w,FarmObjects.T[1],100,100);
+        FarmObjects.Result harvested=FarmObjects.inspect(p,w,h);
+        check(harvested.soilAt(wheat));
+        System.out.println("9 farm reference assertions passed");
     }
 }

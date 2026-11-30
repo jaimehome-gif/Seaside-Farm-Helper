@@ -29,20 +29,23 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.31");
+        title.setText("My Farm Helper 3.32");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
-        info.setText("Open the game and tap Farm all. Experimental automatic mode uses verified game controls, including explicitly free stocked jobs. Tap Free rewards for earned resources first. Exchanges and gift codes require manual review. STOP ends the session. Purchases are excluded. External automation may violate game rules.");
+        info.setText("Tap Play and auto farm, or tap Auto farm inside the game. Experimental automatic mode uses verified game controls, including explicitly free stocked jobs. Tap Free rewards for earned resources first. Exchanges and gift codes require manual review. STOP ends the session. Purchases are excluded. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
         settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
         settingsButton.setOnClickListener(v -> new android.app.AlertDialog.Builder(this).setTitle("Android permission").setMessage("Android requires you to enable Farm Helper accessibility yourself. This lets the helper read the game screen and perform separately configured farming actions. You can turn it off at any time.").setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show()); root.addView(settingsButton);
-        Button launch = new Button(this); launch.setText("Play game");launch.setTextSize(19);launch.setMinimumHeight((int)(56*getResources().getDisplayMetrics().density));
+        Button launch = new Button(this); launch.setText("Play and auto farm");launch.setTextSize(19);launch.setMinimumHeight((int)(56*getResources().getDisplayMetrics().density));
         launch.setOnClickListener(v -> {
             Intent game = getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
-            else startActivity(game);
+            else {
+                FarmTapService.requestFarmOnLaunch();
+                startActivity(game);
+            }
         }); root.addView(launch);
         grownUpButton=new Button(this);grownUpButton.setText("Settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
         approveButton=new Button(this);approveButton.setText("Farm setup");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
