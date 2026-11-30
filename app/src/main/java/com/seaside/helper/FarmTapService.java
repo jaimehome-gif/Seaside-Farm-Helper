@@ -45,6 +45,7 @@ public class FarmTapService extends AccessibilityService {
     private boolean semanticRun=false,semanticTextSafe=false;
     private FarmObjects.Result farmObjects;
 
+    private FarmCurrency.Budget farmBudget=new FarmCurrency.Budget();
     private long semanticDeadline;
     private int semanticChanges;
     private final java.util.HashSet<String> semanticAttempted=new java.util.HashSet<>();
@@ -618,7 +619,7 @@ public class FarmTapService extends AccessibilityService {
     private void recogniseWithoutSetup(boolean rewardsOnly){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=rewardsOnly?SystemClock.elapsedRealtime()+180000:Long.MAX_VALUE;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
+        stop();farmBudget=new FarmCurrency.Budget();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=rewardsOnly?SystemClock.elapsedRealtime()+180000:Long.MAX_VALUE;semanticChanges=0;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
         safetyMessage=freeRewardMode?"Looking for earned free rewards…":"Looking for ready farm jobs…";updateStatus();
         semanticScan(generation,null);
     }
@@ -626,7 +627,8 @@ public class FarmTapService extends AccessibilityService {
     // safe semantic label or a single exact OCR label inside it, and pass two screen reads.
     private static final class ReadyNode {
         final String label,key;final Rect bounds;
-        ReadyNode(String label,Rect bounds){this.label=label;this.bounds=new Rect(bounds);key=label+"@"+bounds.flattenToString();}
+        final FarmCurrency.Offer funded;final int balance;
+        ReadyNode(String label,Rect bounds,FarmCurrency.Offer funded,int balance){this.label=label;this.bounds=new Rect(bounds);this.funded=funded;this.balance=balance;key=label+"@"+bounds.flattenToString()+(funded==null?"":":"+balance);}
     }
     private ReadyNode readyNode(AccessibilityNodeInfo node){
         if(!node.isVisibleToUser()||!node.isEnabled()||!node.isClickable()||node.isEditable()||node.getPackageName()==null||!GAME.contentEquals(node.getPackageName()))return null;
@@ -639,7 +641,10 @@ public class FarmTapService extends AccessibilityService {
         String visual=AutonomousJob.ocrLabel(semanticLines,box.left,box.top,box.right,box.bottom,semanticWidth,semanticHeight);
         if(label==null){if(!AutonomousJob.norm(node.getText()).isEmpty()||!AutonomousJob.norm(node.getContentDescription()).isEmpty())return null;label=visual;}
         if(label==null||(visual!=null&&!label.equals(visual))||!AutonomousJob.allowed(label,lastScreen,label.equals(visual)))return null;
-        return new ReadyNode(label,box);
+        FarmCurrency.Offer funded=FarmCurrency.offer(label);
+        int balance=funded==null?-1:FarmCurrency.balance(funded,semanticLines,semanticWidth,semanticHeight);
+        if(funded!=null&&(freeRewardMode||!label.equals(visual)||!farmBudget.can(funded,balance)))return null;
+        return new ReadyNode(label,box,funded,balance);
     }
     private ArrayList<ReadyNode> readyNodes(){
         semanticTreeComplete=false;ArrayList<ReadyNode> out=new ArrayList<>();AccessibilityNodeInfo root=activeGameRoot();if(root==null)return out;
@@ -696,9 +701,14 @@ public class FarmTapService extends AccessibilityService {
             ArrayList<ReadyNode> candidates=readyNodes();
             if(!semanticTreeComplete){halt(lastReadReport+"\nGame controls could not be safely inspected. No further actions.");return;}
             if(previous!=null){
+                if(previous.funded!=null){
+                    int after=FarmCurrency.balance(previous.funded,semanticLines,semanticWidth,semanticHeight);
+                    if(!farmBudget.verify(previous.funded,previous.balance,after)){halt("I could not check the game coins or RC. No more spending.");return;}
+                }
                 boolean remains=false;
                 for(ReadyNode n:candidates)if(previous.label.equals(n.label)&&Rect.intersects(previous.bounds,n.bounds))remains=true;
                 if(remains){
+                    if(previous.funded!=null){halt("Game currency changed, but the job is still showing. I have stopped.");return;}
                     if(semanticVerifyRetry++==0){safetyMessage="Waiting for the game to update…";updateStatus();main.postDelayed(()->semanticScan(token,previous),2200);return;}
                     halt("Ready control did not change. No repeat action sent.");return;
                 }
@@ -746,14 +756,14 @@ public class FarmTapService extends AccessibilityService {
                     }
                     semanticAttempted.add(selected.key);
                     if(!semanticClick(selected,token)){halt("Ready control changed or could not be activated. Stopped.");return;}
-                    safetyMessage="Checking farm after action…";updateStatus();
+                    safetyMessage=selected.funded==null?"Checking the farm…":"Checking game "+(selected.funded.rc?"RC":"coins")+"…";updateStatus();
                     main.postDelayed(()->semanticScan(token,selected),1800);
                 });
             },700);
         });
     }
     private void waitForFarm(int token){
-        safetyMessage="Waiting for a clear, ready farm job…";updateStatus();
+        safetyMessage="Waiting for the next farm job…";updateStatus();
         main.postDelayed(()->semanticScan(token,null),15000);
     }
     private int[] gameNodeStats(){
