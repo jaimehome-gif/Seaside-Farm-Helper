@@ -3,7 +3,7 @@
 ## Start here
 - Repo: jaimehome-gif/Seaside-Farm-Helper; active development branch `build/android-v2`, existing PR #1 to main. Read `WORK_HANDOVER.md` before editing. Do not start from main or recreate the app.
 - Android Java + offline WebView dashboard. Target game package `com.funplus.familyfarm`. Android 11+ required for Accessibility screenshot API. No INTERNET permission in helper.
-- User wants minimal setup, one-button farming and earned resources, not repeated plans. Continue in batches of actual code changes + tests + APK workflow. Keep existing UI and features unless repair needs them.
+- User wants minimal setup, one-button farming and earned resources, not repeated plans. Continue in batches of actual code changes + tests + APK workflow. User explicitly requests multiple meaningful improvements per build, not one change per APK. Keep existing UI and features unless repair needs them.
 - Preserve STOP, foreground-game checks, local-only screenshots, manual Android permission, adult settings and purchase protection. Never alter currency balances, bypass paid purchases, auto-spend RC or tap an unverified control. No background gameplay.
 - Do not claim full autonomy or a fix on a physical phone from synthetic tests. Label recognition, experimental taps, verified visual outcomes, and real game results separately.
 - Do not merge main or delete working APKs merely to trigger CI. Use branch PR #1 workflow. Check current head before editing; atomic commits or a normal push with no force.

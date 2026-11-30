@@ -20,7 +20,7 @@ final class FarmObjects {
         boolean same(Match b){return b!=null&&name.equals(b.name)&&Math.abs(cx()-b.cx())<=3&&Math.abs(cy()-b.cy())<=3;}
     }
     static final class Result {
-        final List<Match> found=new ArrayList<>();final int width,height;
+        final List<Match> found=new ArrayList<>();final List<Match> wheatPlots=new ArrayList<>();final int width,height;
         private int[] red,green,blue;
         Result(int w,int h){width=w;height=h;}
         Match get(String name){for(Match m:found)if(m.name.equals(name))return m;return null;}
@@ -30,7 +30,7 @@ final class FarmObjects {
             for(Template t:T)if(t.name.equals(name))return search(t,width,height,red,green,blue,cx,cy,radius,limit);
             return null;
         }
-        String message(){ArrayList<String> names=new ArrayList<>();for(Match m:found)names.add(m.name);return names.isEmpty()?"No farm reference matched.":"Visual matches: "+String.join(", ",names);}
+        String message(){ArrayList<String> names=new ArrayList<>();for(Match m:found)names.add(m.name);return names.isEmpty()?"No farm reference matched.":"Visual matches: "+String.join(", ",names)+(wheatPlots.isEmpty()?"":" | "+wheatPlots.size()+" wheat candidates");}
     }
     private static int sum(int[] a,int s,int x,int y,int x2,int y2){return a[y2*s+x2]-a[y*s+x2]-a[y2*s+x]+a[y*s+x];}
     static Result inspect(int[] p,int w,int h){
@@ -42,10 +42,21 @@ final class FarmObjects {
         for(Template t:T){
             Match best=search(t,w,h,R,G,B,-1,-1,-1,192*12);
             if(best!=null)out.found.add(best);
+            if(t.name.equals("wheat")&&best!=null&&best.error<192*6){
+                out.wheatPlots.add(best);
+                for(int i=1;i<6;i++){
+                    Match another=search(t,w,h,R,G,B,-1,-1,-1,192*6,out.wheatPlots);
+                    if(another==null)break;
+                    out.wheatPlots.add(another);
+                }
+            }
         }
         return out;
     }
     private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit){
+        return search(t,w,h,R,G,B,cx,cy,radius,limit,Collections.emptyList());
+    }
+    private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit,List<Match> excluded){
         Match best=null;int bound=limit,s=w+1;
         for(int pct:new int[]{90,100,110}){
             int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
@@ -55,6 +66,9 @@ final class FarmObjects {
                 top=Math.max(top,cy-radius-b/2);bottom=Math.min(bottom,cy+radius-b/2);
             }
             for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++){
+                boolean skip=false;
+                for(Match m:excluded)if(Math.abs(x+a/2-m.cx())<Math.max(a,m.w)*0.7&&Math.abs(y+b/2-m.cy())<Math.max(b,m.h)*0.7){skip=true;break;}
+                if(skip)continue;
                 int error=0;
                 for(int k=0;k<64&&error<bound;k++){
                     int i=k%8,j=k/8,x0=x+i*a/8,x1=x+(i+1)*a/8,y0=y+j*b/8,y1=y+(j+1)*b/8,area=(x1-x0)*(y1-y0),v=t.p[k];
@@ -64,6 +78,17 @@ final class FarmObjects {
             }
         }
         return best;
+    }
+    static Match nextWheat(Result scene,List<Match> attempted){
+        if(scene==null||!scene.farm())return null;
+        for(Match m:scene.wheatPlots){
+            if(m.error>=192*6||stableAnchors(scene,scene,m)<2)continue;
+            // Reject a different candidate at a plot already attempted in this session.
+            boolean used=false;
+            for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=12&&Math.abs(old.cy()-m.cy())<=12){used=true;break;}
+            if(!used)return m;
+        }
+        return null;
     }
     static int stableAnchors(Result before,Result after,Match target){
         if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;

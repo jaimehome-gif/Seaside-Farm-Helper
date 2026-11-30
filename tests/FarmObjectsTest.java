@@ -32,6 +32,19 @@ public final class FarmObjectsTest {
         check(newer.nearby("wheat",wheat.cx(),wheat.cy(),7,192*12)==null);
         check(FarmObjects.changedToSoil(old,newer,wheat));
         check(!FarmObjects.changedToSoil(old,FarmObjects.inspect(new int[w*h],w,h),wheat));
-        System.out.println("13 farm reference assertions passed");
+        int[] many=new int[w*h];Arrays.fill(many,0x85bc34);
+        draw(many,w,FarmObjects.T[0],282,123);
+        draw(many,w,FarmObjects.T[0],110,135);
+        draw(many,w,FarmObjects.T[2],170,85);
+        draw(many,w,FarmObjects.T[3],355,80);
+        FarmObjects.Result multiple=FarmObjects.inspect(many,w,h);
+        check(multiple.wheatPlots.size()==2);
+        FarmObjects.Match first=FarmObjects.nextWheat(multiple,new java.util.ArrayList<>());
+        check(first!=null);
+        java.util.List<FarmObjects.Match> used=new java.util.ArrayList<>();used.add(first);
+        FarmObjects.Match second=FarmObjects.nextWheat(multiple,used);
+        check(second!=null&&!first.same(second));
+        used.add(second);check(FarmObjects.nextWheat(multiple,used)==null);
+        System.out.println("17 farm reference assertions passed");
     }
 }
