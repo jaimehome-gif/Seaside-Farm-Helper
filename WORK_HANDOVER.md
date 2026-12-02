@@ -2,6 +2,10 @@
 
 Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
+## 3.43 recovery checkpoint — 2 December 2026
+
+3.42 CI passed: https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46779378974/artifacts/15556415748 . Research on external automation frameworks is in AUTOMATION_RESEARCH.md. Added a no-training, read-only Show targets button with temporary non-touchable crop rectangles (yellow candidate, green chosen job); cleared before captures and on STOP. Last automation diagnostic now retains the most recent foreground session's stages from scan/selection to gesture and local outcome. Replay includes preview-positive and negative cases. No actual device action has yet been confirmed. No new auto-tap categories, no weakened spending safeguards. Build result pending.
+
 ## 3.42 recovery checkpoint — 2 December 2026
 
 User reports app is not delivering the original requirements. Stop speculative feature expansion until a real device action is demonstrated. 3.41 source tests passed but APK assembly failed on Maven HTTP 429; no 3.41 APK. 3.42 adds explicit screen/selection rejection reasons, replay checks and bounded CI retry for dependency 429 only. CI pending. See REAL_DEVICE_ACCEPTANCE.md. No new graphical action types added.

@@ -18,7 +18,7 @@ The application is not considered autonomous just because compilation, parser te
 6. Only after these pass, expand repeated foreground operation. Report device acceptance separately from CI.
 
 ## Next user test
-Open the main farm, tap Farm all once. Capture the final status (tap status to expand). If a tap was sent, review Last automation diagnostic → Last harvest and verify inventory. Do not ask user to repeat known setup or reinstall repeatedly without a reason.
+Open the main farm, tap Show targets first (no taps) and capture the boxes if wrong or absent. Then tap Farm all once. Capture the final status (tap status to expand). If a tap was sent, review Last automation diagnostic → Last harvest and verify inventory. Do not ask user to repeat known setup or reinstall repeatedly without a reason.
 
 ## Work continuity
 Read this and AGENTS.md/WORK_HANDOVER.md on build/android-v2. Use actual device evidence to decide the next change. Do not use speculative labels or synthetic tests as evidence of full autonomy.

@@ -39,6 +39,17 @@ public class FarmTapService extends AccessibilityService {
     private int semanticWidth,semanticHeight;
     private boolean semanticRun=false,semanticTextSafe=false;
     private String screenBlockReason="";
+    private View visualPreview;
+    private final ArrayList<String> actionTrace=new ArrayList<>();
+    private boolean traceActive;
+    private void trace(String stage){
+        if(!traceActive)return;
+        if(actionTrace.size()>=30)actionTrace.remove(0);
+        actionTrace.add(stage);
+        getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit().putString("trace",String.join("\n",actionTrace)).apply();
+    }
+    private void beginTrace(){actionTrace.clear();traceActive=true;trace("Started foreground farm session");}
+    private void clearVisualPreview(){if(visualPreview!=null){try{wm.removeView(visualPreview);}catch(RuntimeException ignored){}visualPreview=null;}}
     private FarmObjects.Result farmObjects;
     private final java.util.concurrent.ExecutorService visionWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> visionFuture;
@@ -318,7 +329,7 @@ public class FarmTapService extends AccessibilityService {
             .putString("last",profiles[profile]+" · "+runName+" · "+message)
             .putLong("at",System.currentTimeMillis()).apply();
     }
-    private void halt(String reason){diagnostic(reason);stop();safetyMessage=reason;updateStatus();}
+    private void halt(String reason){trace("Stopped: "+reason);diagnostic(reason);stop();safetyMessage=reason;updateStatus();}
     private AccessibilityNodeInfo activeGameRoot(){
         AccessibilityNodeInfo root=getRootInActiveWindow();
         if(root!=null){
@@ -404,6 +415,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout freeRow=new LinearLayout(this);
         familyButton(freeRow,btn("Mission",this::checkMissionProgress));
         familyButton(freeRow,btn("Move",()->{if(!running&&!semanticRun&&!capturing&&!readingText){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(freeRow);
+        LinearLayout previewRow=new LinearLayout(this);familyButton(previewRow,btn("Show targets",this::previewFarmTargets));panel.addView(previewRow);
         int width=Math.min(dp(220),Math.max(dp(144),dimensions().x/3));
         try{wm.addView(panel,params(width,-2,Gravity.CENTER_VERTICAL|(bottom?Gravity.LEFT:Gravity.RIGHT)));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
@@ -441,6 +453,7 @@ public class FarmTapService extends AccessibilityService {
         try{dialog.show();}catch(RuntimeException e){halt("Cannot open item label dialog");}
     }
     private void readScreenText(java.util.function.Consumer<java.util.ArrayList<MissionGoal>> callback){
+        clearVisualPreview();
         readFailure="";lastReadReport="";
         if(readingText||capturing||running||Build.VERSION.SDK_INT<30||!inGame()){readFailure=Build.VERSION.SDK_INT<30?"Needs Android 11+":"Game window not available or another action is running";callback.accept(null);return;}
         final int token=generation,request=++textSerial;
@@ -638,7 +651,7 @@ public class FarmTapService extends AccessibilityService {
     private void recogniseWithoutSetup(boolean rewardsOnly){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+180000;semanticChanges=0;visualAttempts.clear();visualHarvested=0;visualBaseline=null;visualBaselineTarget=null;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
+        stop();beginTrace();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+180000;semanticChanges=0;visualAttempts.clear();visualHarvested=0;visualBaseline=null;visualBaselineTarget=null;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
         safetyMessage=freeRewardMode?"Looking for earned free rewards…":"Looking for ready farm jobs…";updateStatus();
         semanticScan(generation,null);
     }
@@ -706,6 +719,7 @@ public class FarmTapService extends AccessibilityService {
                 halt("Read failed: "+readFailure+". No further actions.");return;
             }
             semanticReadRetries=0;
+            trace("Screen: "+lastScreen.kind+"; "+(screenBlockReason.isEmpty()?"OCR guard passed":screenBlockReason));
             if(!semanticTextSafe||dialogWarning()){
                 String report=FirstLook.describe(lastScreen,rows,iconReport,rewardReport)+(nextReport.isEmpty()?"":"\n"+nextReport);
                 halt((screenBlockReason.isEmpty()?"Game warning detected":screenBlockReason)+"\n"+lastReadReport+"\n"+semanticChanges+" changed controls; stopped on an unverified screen. "+report+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
@@ -736,7 +750,7 @@ public class FarmTapService extends AccessibilityService {
                     FarmObjects.Match wheat=FarmObjects.nextHarvest(farmObjects,visualAttempts,semanticGoals,m->visualTargetClear(farmObjects,m));
                     if(wheat!=null&&visualAttempts.size()<5){
                         if(visualBaseline!=null&&FarmObjects.stableAnchors(visualBaseline,farmObjects,visualBaselineTarget)<2){halt("Farm moved between visual jobs. Stopped.");return;}
-                        tryVisualHarvest(token,farmObjects,wheat);return;
+                        trace("Selected "+wheat.name+"; RGB mean error "+(wheat.error/192.0));tryVisualHarvest(token,farmObjects,wheat);return;
                     }
                 }
             }
@@ -764,7 +778,7 @@ public class FarmTapService extends AccessibilityService {
                     int matching=0;
                     for(ReadyNode n:confirmed)if(selected.key.equals(n.key)||Rect.intersects(n.bounds,selected.bounds))matching++;
                     if(!semanticTreeComplete||matching!=1||confirmed.stream().noneMatch(n->selected.key.equals(n.key))){halt("Control changed or became ambiguous. Stopped.");return;}
-                    semanticAttempted.add(selected.key);
+                    trace("Semantic click requested: "+selected.label);semanticAttempted.add(selected.key);
                     if(!semanticClick(selected,token)){halt("Ready control changed or could not be activated. Stopped.");return;}
                     safetyMessage="Checking farm after action…";updateStatus();
                     main.postDelayed(()->semanticScan(token,selected),1800);
@@ -816,6 +830,7 @@ public class FarmTapService extends AccessibilityService {
             PointF point=new PointF(x,y);
             if(!inGame()||dialogWarning()||FamilyAccess.advanced()||SystemClock.elapsedRealtime()>=semanticDeadline||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear of controls.");return;}
             final FarmObjects.Result tapFrame=farmObjects;
+            trace("Visual target rechecked; "+anchors+" stable landmarks; gesture requested for "+wheat.name);
             visualAttempts.add(wheat);
             if(visualBaseline==null){visualBaseline=first;visualBaselineTarget=initial;}
             Path path=new Path();path.moveTo(x,y);
@@ -823,6 +838,7 @@ public class FarmTapService extends AccessibilityService {
             boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
                 @Override public void onCompleted(GestureDescription g){
                     if(token!=generation)return;
+                    trace("Android completed gesture; game outcome not yet known");
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
                         if(after==null||!after.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()){halt("One visual tap sent; result unknown. No retry.");return;}
@@ -860,10 +876,46 @@ public class FarmTapService extends AccessibilityService {
             halt("I tapped "+target.name+" once. I could not see it change. Check your farm inventory.");return;
         }
         recordHarvestPair(before,farmObjects,target,true);
+        trace("Local visual outcome matched for "+target.name+"; inventory not checked");
         visualHarvested++;semanticIdle=0;
         if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visual harvest changes. Check inventory.");return;}
         safetyMessage=visualHarvested+" harvest changes verified. Looking for next job…";updateStatus();
         main.postDelayed(()->semanticScan(token,null),1000);
+    }
+    private void previewFarmTargets(){
+        if(visualPreview!=null){clearVisualPreview();safetyMessage="Target preview cleared";updateStatus();return;}
+        if(running||semanticRun||readingText||capturing||recorder!=null)return;
+        stop();final int token=generation;
+        safetyMessage="Looking for visible crop targets (no taps)…";updateStatus();
+        readScreenText(rows->{
+            if(token!=generation||!inGame())return;
+            if(rows==null||lastScreen==null){halt("Preview failed: "+readFailure);return;}
+            final FarmObjects.Result scene=farmObjects;
+            final Point size=dimensions();
+            if(scene==null||semanticWidth!=size.x||semanticHeight!=size.y){halt((screenBlockReason.isEmpty()?"No confirmed farm image":screenBlockReason)+"\n"+lastReadReport);return;}
+            final java.util.List<FarmObjects.Match> candidates=FarmObjects.previewTargets(scene);
+            if(candidates.isEmpty()){halt("No strict crop candidates.\n"+lastReadReport);return;}
+            final FarmObjects.Match next=semanticTextSafe&&!dialogWarning()?FarmObjects.nextHarvest(scene,java.util.Collections.emptyList(),java.util.Collections.emptyList(),m->visualTargetClear(scene,m)):null;
+            final String report="Preview only: "+candidates.size()+" candidates; "+(next==null?"no eligible next job":"green = "+next.name+" candidate")+".\n"+FarmObjects.selectionReport(scene,java.util.Collections.emptyList(),m->visualTargetClear(scene,m))+(screenBlockReason.isEmpty()?"":"\n"+screenBlockReason);
+            View markers=new View(this){
+                final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(Canvas canvas){
+                    super.onDraw(canvas);
+                    float sx=getWidth()/(float)scene.width,sy=getHeight()/(float)scene.height;
+                    for(FarmObjects.Match match:candidates){
+                        paint.setColor(match==next?Color.GREEN:Color.YELLOW);
+                        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));
+                        canvas.drawRect(match.x*sx,match.y*sy,(match.x+match.w)*sx,(match.y+match.h)*sy,paint);
+                        paint.setStyle(Paint.Style.FILL);paint.setTextSize(dp(11));paint.setShadowLayer(dp(2),1,1,Color.BLACK);
+                        canvas.drawText(match.name,match.x*sx,Math.max(dp(12),match.y*sy-dp(3)),paint);paint.clearShadowLayer();
+                    }
+                }
+            };
+            WindowManager.LayoutParams lp=params(-1,-1,Gravity.TOP|Gravity.LEFT);lp.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try{wm.addView(markers,lp);visualPreview=markers;safetyMessage=report;diagnostic(report);updateStatus();}
+            catch(RuntimeException e){halt("Could not display target preview.");return;}
+            main.postDelayed(()->{if(token==generation&&visualPreview==markers){clearVisualPreview();updateStatus();}},10000);
+        });
     }
     private void inspectScreen(){
         if(recorder!=null)return;
@@ -1452,7 +1504,7 @@ public class FarmTapService extends AccessibilityService {
         },main);
         if(!sent){halt("Android refused the tap");}
     }
-    private void stop(){cancelVision();visualBaseline=null;visualBaselineTarget=null;visualAttempts.clear();restoreReadPanel();freeRewardMode=false;semanticRun=false;semanticAttempted.clear();if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;runningCoin=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
+    private void stop(){traceActive=false;clearVisualPreview();cancelVision();visualBaseline=null;visualBaselineTarget=null;visualAttempts.clear();restoreReadPanel();freeRewardMode=false;semanticRun=false;semanticAttempted.clear();if(readingText){textSerial++;readingText=false;textWatchdog.removeCallbacksAndMessages(null);}if(capturing){captureSerial++;capturing=false;captureWatchdog.removeCallbacksAndMessages(null);}autoPass=false;familyRun=false;runningMission=null;missionReturn=false;runningCoin=false;readyUntil=0;readyPoints.clear();readyTemplates.clear();clearScan();safetyMessage="";pendingKey="";pendingName="";pendingUntil=0;running=false;generation++;main.removeCallbacksAndMessages(null);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);stop();removeRecorder();hidePanel();refresh();}
     @Override public void onInterrupt(){stop();removeRecorder();hidePanel();}
     @Override public void onDestroy(){stop();visionWorker.shutdownNow();if(textReader!=null){textReader.close();textReader=null;}removeRecorder();hidePanel();if(registered){unregisterReceiver(screenReceiver);registered=false;}super.onDestroy();}

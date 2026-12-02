@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.42");
+        title.setText("My Farm Helper 3.43");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -228,6 +228,7 @@ public class MainActivity extends Activity {
     private void showDiagnostic(){
         android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
         long at=p.getLong("at",0);String detail=p.getString("last","No automation diagnostic recorded.");
+        String trace=p.getString("trace","");if(!trace.isEmpty())detail+="\n\nLast farm session stages:\n"+trace;
         if(at>0)detail+="\n"+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(at));
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("Last automation diagnostic").setMessage(detail).setPositiveButton("OK",null);

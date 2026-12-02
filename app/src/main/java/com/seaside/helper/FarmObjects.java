@@ -127,6 +127,14 @@ final class FarmObjects {
         }
         return null;
     }
+    // Read-only candidate listing for the visual preview; never authorizes an action.
+    static List<Match> previewTargets(Result scene){
+        List<Match> out=new ArrayList<>();
+        if(scene==null||!scene.farm())return out;
+        for(String name:new String[]{"wheat","apple tree","pear tree","grapes"})out.addAll(scene.matches(name));
+        out.sort(Comparator.comparingInt(m->m.error));
+        return out;
+    }
     static String selectionReport(Result scene,List<Match> attempted,java.util.function.Predicate<Match> eligible){
         if(scene==null)return "No visual farm scan available.";
         if(!scene.farm())return "Farm scene not confirmed; "+scene.found.size()+" object types detected.";
