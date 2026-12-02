@@ -27,6 +27,9 @@ public final class FarmReplayTest {
         if(FarmObjects.nextHarvest(farm,Collections.emptyList())==null
                 ||FarmObjects.nextHarvest(coast,Collections.emptyList())!=null)
             throw new AssertionError("farm/coast selection");
-        System.out.println("Screenshot replay passed for ripe crops, unchanged crops, a shifted view and the coast.");
+        if(!FarmObjects.selectionReport(farm,Collections.emptyList(),m->false).contains("eligible 0"))throw new AssertionError("blocked crop report");
+        if(!FarmObjects.selectionReport(coast,Collections.emptyList(),m->true).contains("not confirmed"))throw new AssertionError("coast rejection report");
+        if(!FarmObjects.selectionReport(null,Collections.emptyList(),m->true).contains("No visual"))throw new AssertionError("missing scan report");
+        System.out.println("Screenshot replay passed for ripe crops, unchanged crops, a shifted view and the coast. Rejection reporting passed.");
     }
 }

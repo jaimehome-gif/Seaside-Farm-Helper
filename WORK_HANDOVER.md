@@ -2,6 +2,10 @@
 
 Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
+## 3.42 recovery checkpoint — 2 December 2026
+
+User reports app is not delivering the original requirements. Stop speculative feature expansion until a real device action is demonstrated. 3.41 source tests passed but APK assembly failed on Maven HTTP 429; no 3.41 APK. 3.42 adds explicit screen/selection rejection reasons, replay checks and bounded CI retry for dependency 429 only. CI pending. See REAL_DEVICE_ACCEPTANCE.md. No new graphical action types added.
+
 ## 3.41 development checkpoint
 
 Farm all can use a second tree or machine of the same kind when the strongest landmark is the crop being tapped or has disappeared. Two separate landmark kinds still have to agree. Pre-tap target and landmark checks also compare size to catch zoom changes. Selection checks mission-ranked jobs in order and stops scanning once it finds an eligible one. Semantic controls are checked again for panel changes and session expiry before activation. The five-tap limit and inventory test on the phone still apply.

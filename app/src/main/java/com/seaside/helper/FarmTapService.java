@@ -38,6 +38,7 @@ public class FarmTapService extends AccessibilityService {
     private final ArrayList<MissionGoal> semanticGoals=new ArrayList<>();
     private int semanticWidth,semanticHeight;
     private boolean semanticRun=false,semanticTextSafe=false;
+    private String screenBlockReason="";
     private FarmObjects.Result farmObjects;
     private final java.util.concurrent.ExecutorService visionWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> visionFuture;
@@ -445,7 +446,7 @@ public class FarmTapService extends AccessibilityService {
         final int token=generation,request=++textSerial;
         final Rect overlay=new Rect();
         if(panel!=null){hiddenReadPanel=panel;panel.setAlpha(0f);}
-        lastScreen=null;farmObjects=null;iconReport="";rewardReport="";nextReport="";freeResourceReport="";semanticTextSafe=false;semanticLines.clear();readingText=true;
+        lastScreen=null;farmObjects=null;iconReport="";rewardReport="";nextReport="";freeResourceReport="";semanticTextSafe=false;screenBlockReason="";semanticLines.clear();readingText=true;
         final Runnable timeout=()->{if(request==textSerial&&readingText){textSerial++;readingText=false;readFailure="Screen recognition timed out";cancelVision();restoreReadPanel();if(token==generation)callback.accept(null);}};
         textWatchdog.postDelayed(timeout,25000);
         main.postDelayed(()->{
@@ -498,7 +499,8 @@ public class FarmTapService extends AccessibilityService {
                                     if(!inGame())return;
                                     lastScreen=observed;semanticLines=new ArrayList<>(lines);semanticWidth=sw;semanticHeight=sh;farmObjects=objects;
                                     lastReadReport=(objects!=null&&!objects.found.isEmpty()?objects.message():vision.message())+"\n"+ScreenReadReport.summary(lines,sw,sh,stats[0],stats[1]);
-                                    semanticTextSafe=vision.clear&&AutonomousJob.safeScreen(observed,lines,sw,sh);
+                                    screenBlockReason=!vision.clear?"Screenshot clarity check failed":AutonomousJob.screenBlock(observed,lines,sw,sh);
+                                    semanticTextSafe=screenBlockReason.isEmpty();
                                     nextReport=next;freeResourceReport=free;rewardReport=rewards;iconReport=icons;
                                     callback.accept(result);
                                 });
@@ -706,7 +708,7 @@ public class FarmTapService extends AccessibilityService {
             semanticReadRetries=0;
             if(!semanticTextSafe||dialogWarning()){
                 String report=FirstLook.describe(lastScreen,rows,iconReport,rewardReport)+(nextReport.isEmpty()?"":"\n"+nextReport);
-                halt(lastReadReport+"\n"+semanticChanges+" changed controls; stopped on an unverified screen. "+report+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
+                halt((screenBlockReason.isEmpty()?"Game warning detected":screenBlockReason)+"\n"+lastReadReport+"\n"+semanticChanges+" changed controls; stopped on an unverified screen. "+report+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
             }
             if(lastScreen.kind==ScreenContext.Kind.MISSION){semanticGoals.clear();semanticGoals.addAll(rows);}
             ArrayList<ReadyNode> candidates=readyNodes();
@@ -745,7 +747,8 @@ public class FarmTapService extends AccessibilityService {
                 }
                 if(semanticIdle++<2){safetyMessage="Waiting for ready jobs…";updateStatus();main.postDelayed(()->semanticScan(token,null),5000);return;}
                 String report=semanticChanges>0?"Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.":"No verified ready game controls found. No actions sent.";
-                halt(lastReadReport+"\n"+report+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
+                String selection=freeRewardMode?"Free reward mode requires a verified clickable reward.":FarmObjects.selectionReport(farmObjects,visualAttempts,m->visualTargetClear(farmObjects,m));
+                halt(selection+"\n"+lastReadReport+"\n"+report+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
             }
             semanticIdle=0;
             final ReadyNode selected=target;
@@ -869,7 +872,7 @@ public class FarmTapService extends AccessibilityService {
         stop();safetyMessage="Reading the current screen…";updateStatus();
         readScreenText(rows->{
             if(rows==null||lastScreen==null){halt("Read failed: "+readFailure);return;}
-            String report=lastReadReport+"\n"+lastScreen.summary()+(iconReport.isEmpty()?"":"\n"+iconReport)+(rewardReport.isEmpty()?"":"\n"+rewardReport+" — review in game.")+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport);halt(report);
+            String report=(screenBlockReason.isEmpty()?FarmObjects.selectionReport(farmObjects,java.util.Collections.emptyList(),m->visualTargetClear(farmObjects,m)):screenBlockReason)+"\n"+lastReadReport+"\n"+lastScreen.summary()+(iconReport.isEmpty()?"":"\n"+iconReport)+(rewardReport.isEmpty()?"":"\n"+rewardReport+" — review in game.")+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport);halt(report);
         });
     }
     private void readMissions(){

@@ -127,6 +127,22 @@ final class FarmObjects {
         }
         return null;
     }
+    static String selectionReport(Result scene,List<Match> attempted,java.util.function.Predicate<Match> eligible){
+        if(scene==null)return "No visual farm scan available.";
+        if(!scene.farm())return "Farm scene not confirmed; "+scene.found.size()+" object types detected.";
+        int total=0,used=0,blocked=0,notReady=0,anchors=0,ready=0;
+        for(String name:new String[]{"wheat","apple tree","pear tree","grapes"})for(Match m:scene.matches(name)){
+            total++;
+            boolean repeat=false;
+            for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=14&&Math.abs(old.cy()-m.cy())<=14){repeat=true;break;}
+            if(repeat){used++;continue;}
+            if(!eligible.test(m)){blocked++;continue;}
+            if(!harvestReady(scene,m)){notReady++;continue;}
+            if(stableAnchors(scene,scene,m)<2){anchors++;continue;}
+            ready++;
+        }
+        return "Crop candidates "+total+"; eligible "+ready+"; overlay/geometry "+blocked+"; readiness "+notReady+"; landmarks "+anchors+"; already attempted "+used+".";
+    }
     static int missionPriority(Match m,List<MissionGoal> goals){
         if(goals==null)return 1;
         for(MissionGoal g:goals){

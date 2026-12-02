@@ -36,20 +36,22 @@ final class AutonomousJob {
         return kind(s)==null?null:s;
     }
     static boolean safeScreen(ScreenContext screen,List<MissionRows.Line> lines,int w,int h){
-        if(screen==null||lines==null||lines.isEmpty()||lines.size()>250)return false;
-        switch(screen.kind){case SHOP:case TRADE:case MARINE:case FOUNTAIN:case KITCHEN:case PASS:case CHESTS:return false;default:break;}
+        return screenBlock(screen,lines,w,h).isEmpty();
+    }
+    static String screenBlock(ScreenContext screen,List<MissionRows.Line> lines,int w,int h){
+        if(screen==null)return "No screen classification";
+        if(lines==null||lines.isEmpty()||lines.size()>250)return "No usable OCR lines or too many lines";
+        switch(screen.kind){case SHOP:case TRADE:case MARINE:case FOUNTAIN:case KITCHEN:case PASS:case CHESTS:return "Panel not enabled for automatic actions: "+screen.kind;default:break;}
         int readable=0;
         for(MissionRows.Line line:lines){
             if(line==null||!line.valid(w,h))continue;
             String s=norm(line.text);
             if(s.isEmpty())continue;
             readable++;
-            if(danger(s))return false;
-            // A generic claim or delivery is not a free, verified action.
-            // It can coexist in a recognized panel, but not on the unknown farm scene.
-            if(screen.kind==ScreenContext.Kind.UNKNOWN&&kind(s)==null&&s.matches(".*\\b(?:claim|reward|rewards|deliver)\\b.*"))return false;
+            if(danger(s))return "Spending or warning text detected: "+s.substring(0,Math.min(70,s.length()));
+            if(screen.kind==ScreenContext.Kind.UNKNOWN&&kind(s)==null&&s.matches(".*\\b(?:claim|reward|rewards|deliver)\\b.*"))return "Unverified reward or delivery text: "+s.substring(0,Math.min(70,s.length()));
         }
-        return readable>0;
+        return readable>0?"":"No readable game text";
     }
     static boolean allowed(String label,ScreenContext screen,boolean corroborated){
         Kind k=kind(label);
