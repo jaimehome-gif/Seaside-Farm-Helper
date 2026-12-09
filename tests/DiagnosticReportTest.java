@@ -47,6 +47,9 @@ public final class DiagnosticReportTest {
         check(report.contains("Last comparable crop images\nRecorded: 1970-01-01 00:00:04 UTC\nRecorded app: 3.45"), "Crop comparison retains its own date and version");
         check(report.contains("Crop: wheat\nThe ready crop reference still matches"), "Copy report explains the actual crop comparison");
         check(!report.contains("private image data"), "Images must not be copied with diagnostic text");
+        data.put("evidenceError", "Last capture pair could not be saved: IOException");
+        check(format(data).contains("Saved evidence\nLast capture pair could not be saved: IOException"), "An unavailable evidence export must have a visible reason");
+        data.remove("evidenceError");
 
         data.put("last", 42);
         data.put("at", "bad timestamp");

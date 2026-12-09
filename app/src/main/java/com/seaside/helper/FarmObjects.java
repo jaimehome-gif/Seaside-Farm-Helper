@@ -32,19 +32,36 @@ final class FarmObjects {
             for(Template t:T)if(t.name.equals(name))return search(t,width,height,red,green,blue,cx,cy,radius,limit);
             return null;
         }
+        // Keep the strongest local scale as evidence: a better differently sized
+        // match can indicate zoom and must not be hidden by a weaker saved-size fit.
+        Match matching(Match expected,int limit){
+            if(!validBox(this,expected)||red==null||expected.error<0)return null;
+            for(Template t:T)if(t.name.equals(expected.name)){
+                Match best=search(t,width,height,red,green,blue,expected.cx(),expected.cy(),3,limit);
+                return expected.same(best)?best:null;
+            }
+            return null;
+        }
         String message(){ArrayList<String> names=new ArrayList<>();for(Match m:found)names.add(m.name+" ("+Math.max(1,matches(m.name).size())+")");return names.isEmpty()?"No farm reference matched.":"Visual matches: "+String.join(", ",names)+" | "+wheatPlots.size()+" wheat candidates";}
     }
     private static int sum(int[] a,int s,int x,int y,int x2,int y2){return a[y2*s+x2]-a[y*s+x2]-a[y2*s+x]+a[y*s+x];}
-    static Result inspect(int[] p,int w,int h){
+    private static Result image(int[] p,int w,int h){
         Result out=new Result(w,h);
         if(p==null||w!=480||h<180||h>280||p.length!=w*h)return out;
         int s=w+1,n=s*(h+1);int[] R=new int[n],G=new int[n],B=new int[n];
-        for(int y=0;y<h;y++){int r=0,g=0,b=0;for(int x=0;x<w;x++){int v=p[y*w+x],i=(y+1)*s+x+1;r+=(v>>16)&255;g+=(v>>8)&255;b+=v&255;R[i]=R[i-s]+r;G[i]=G[i-s]+g;B[i]=B[i-s]+b;}}
+        for(int y=0;y<h;y++){
+            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+            int r=0,g=0,b=0;for(int x=0;x<w;x++){int v=p[y*w+x],i=(y+1)*s+x+1;r+=(v>>16)&255;g+=(v>>8)&255;b+=v&255;R[i]=R[i-s]+r;G[i]=G[i-s]+g;B[i]=B[i-s]+b;}}
         out.red=R;out.green=G;out.blue=B;out.pixels=p.clone();
+        return out;
+    }
+    static Result inspect(int[] p,int w,int h){
+        Result out=image(p,w,h);
+        if(!hasImage(out))return out;
         for(Template t:T){
             int strict=192*(harvestType(t.name)?6:8);
             List<Match> hits=new ArrayList<>();
-            Match best=search(t,w,h,R,G,B,-1,-1,-1,192*12,hits,strict);
+            Match best=search(t,w,h,out.red,out.green,out.blue,-1,-1,-1,192*12,hits,strict);
             if(best==null)continue;
             out.found.add(best);
             List<Match> matches=new ArrayList<>();
@@ -92,6 +109,54 @@ final class FarmObjects {
             }
         }
         return best;
+    }
+    static final class Recheck {
+        final boolean ready;
+        final Result scene;
+        final Match target;
+        final int stableLandmarks;
+        final String message;
+        private Recheck(boolean ready,Result scene,Match target,int stableLandmarks,String message){
+            this.ready=ready;this.scene=scene;this.target=target;this.stableLandmarks=stableLandmarks;this.message=message;
+        }
+    }
+    /**
+     * Checks a new frame at previously observed locations, without a full-screen scan.
+     * The caller still checks screenshot age, foreground, display and modal state.
+     * scene contains actual new pixels and only locally reverified objects, so it can
+     * serve as the immediate before-tap baseline. This method never authorizes a tap.
+     */
+    static Recheck recheck(int[] pixels,int width,int height,Result reference,Match target){
+        if(!hasImage(reference)||!reference.farm()||!harvestReady(reference,target))
+            return new Recheck(false,null,null,0,"The selected crop has no verified farm reference.");
+        if(width!=reference.width||height!=reference.height)
+            return new Recheck(false,null,null,0,"Farm image size changed before the action.");
+        Result current=image(pixels,width,height);
+        if(!hasImage(current))return new Recheck(false,current,null,0,"No current farm image is available.");
+        Match crop=current.matching(target,192*6);
+        if(!target.same(crop)||!harvestReady(current,crop))
+            return new Recheck(false,current,null,0,"The selected ready crop changed before the action.");
+        addMatch(current,crop);
+        List<Match> anchors=matchingAnchors(reference,current,target);
+        for(Match anchor:anchors)addMatch(current,anchor);
+        if(anchors.size()<2)
+            return new Recheck(false,current,crop,anchors.size(),"Two stationary landmarks were not retained before the action.");
+        // Another tree of the crop's own kind can be a valid separate landmark.
+        // Reacquire other known object kinds too, retaining the existing farm rule.
+        for(Match previous:reference.found)if(current.get(previous.name)==null){
+            Match again=current.matching(previous,192*12);
+            if(previous.same(again))addMatch(current,again);
+        }
+        if(!current.farm())
+            return new Recheck(false,current,crop,anchors.size(),"The current frame no longer confirms the farm scene.");
+        return new Recheck(true,current,crop,anchors.size(),"The ready crop and stationary landmarks match the current frame.");
+    }
+    private static void addMatch(Result scene,Match match){
+        if(scene.get(match.name)==null)scene.found.add(match);
+        List<Match> matches=scene.candidates.computeIfAbsent(match.name,k->new ArrayList<>());
+        for(Match old:matches)if(old.same(match))return;
+        matches.add(match);
+        if(match.name.equals("wheat"))scene.wheatPlots.add(match);
     }
     static Match nextWheat(Result scene,List<Match> attempted){
         if(scene==null||!scene.farm())return null;
@@ -271,15 +336,18 @@ final class FarmObjects {
         if((target.name.equals("wheat")||target.name.equals("grapes"))&&changedToSoil(before,after,target))
             return HarvestOutcome.SOIL_APPEARED;
         if(!target.name.equals("wheat")&&fruitCollected(before,after,target))return HarvestOutcome.FRUIT_REDUCED;
-        Match remains=after.nearby(target.name,target.cx(),target.cy(),3,192*6);
+        Match remains=after.matching(target,192*6);
         return target.same(remains)&&harvestReady(after,remains)?HarvestOutcome.CROP_UNCHANGED:HarvestOutcome.UNKNOWN;
     }
     static boolean harvestChanged(Result before,Result after,Match target){
         return harvestOutcome(before,after,target).changed;
     }
     static int stableAnchors(Result before,Result after,Match target){
-        if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;
-        List<Match> used=new ArrayList<>();
+        return matchingAnchors(before,after,target).size();
+    }
+    private static List<Match> matchingAnchors(Result before,Result after,Match target){
+        List<Match> matched=new ArrayList<>(),used=new ArrayList<>();
+        if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return matched;
         for(Match best:before.found){
             if(best.name.equals("wheat")||best.name.equals("empty soil")||best.error>=192*10)continue;
             List<Match> landmarks=before.matches(best.name);
@@ -290,13 +358,14 @@ final class FarmObjects {
                 boolean occupied=false;
                 for(Match other:used)if(overlaps(landmark,other,0)){occupied=true;break;}
                 if(occupied)continue;
-                Match again=before==after?landmark:after.nearby(landmark.name,landmark.cx(),landmark.cy(),3,192*10);
+                Match again=before==after?landmark:after.matching(landmark,192*10);
                 if(!landmark.same(again))continue;
                 used.add(landmark);
+                matched.add(again);
                 break; // Each kind of landmark contributes at most once.
             }
         }
-        return used.size();
+        return matched;
     }
     private static boolean overlaps(Match a,Match b,int margin){
         return a.x<b.x+b.w+margin&&b.x<a.x+a.w+margin&&

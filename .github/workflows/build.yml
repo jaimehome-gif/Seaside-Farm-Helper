@@ -65,12 +65,19 @@ jobs:
           java -cp /tmp/mission-tests com.seaside.helper.VisualFarmTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmObjectsTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmReplayTest
-      - name: Test screen read lifecycle, overlay relocation and reports
+      - name: Test read and gesture lifecycle, trained sessions, overlays and reports
         run: |
-          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/ScreenReadCycle.java app/src/main/java/com/seaside/helper/FarmOverlay.java app/src/main/java/com/seaside/helper/DiagnosticReport.java tests/ScreenReadCycleTest.java tests/FarmOverlayTest.java tests/DiagnosticReportTest.java
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/ScreenReadCycle.java app/src/main/java/com/seaside/helper/ActionCycle.java app/src/main/java/com/seaside/helper/TrainedFarmSession.java app/src/main/java/com/seaside/helper/FarmOverlay.java app/src/main/java/com/seaside/helper/DiagnosticReport.java tests/ScreenReadCycleTest.java tests/ActionCycleTest.java tests/TrainedFarmSessionTest.java tests/FarmOverlayTest.java tests/DiagnosticReportTest.java
           java -cp /tmp/mission-tests com.seaside.helper.ScreenReadCycleTest
+          java -cp /tmp/mission-tests com.seaside.helper.ActionCycleTest
+          java -cp /tmp/mission-tests com.seaside.helper.TrainedFarmSessionTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmOverlayTest
           java -cp /tmp/mission-tests com.seaside.helper.DiagnosticReportTest
+      - name: Test local evidence records and export validation
+        run: |
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/EvidenceBundle.java app/src/main/java/com/seaside/helper/EvidenceRecord.java tests/EvidenceBundleTest.java tests/EvidenceRecordTest.java
+          java -cp /tmp/mission-tests com.seaside.helper.EvidenceBundleTest
+          java -cp /tmp/mission-tests com.seaside.helper.EvidenceRecordTest
       - name: Test backup validation and signing safeguards
         run: |
           javac -cp /tmp/mission-tests -d /tmp/mission-tests app/src/main/java/com/seaside/helper/FarmBackup.java tests/FarmBackupTest.java
@@ -88,9 +95,9 @@ jobs:
       - name: Verify and name unsigned staging APK
         run: |
           python3 scripts/release_apk.py inspect-unsigned --input app/build/outputs/apk/release/app-release-unsigned.apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk Seaside-Farm-Helper-3.45-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk Seaside-Farm-Helper-3.46-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seaside-farm-helper-unsigned
-          path: Seaside-Farm-Helper-3.45-unsigned.apk
+          path: Seaside-Farm-Helper-3.46-unsigned.apk
           if-no-files-found: error

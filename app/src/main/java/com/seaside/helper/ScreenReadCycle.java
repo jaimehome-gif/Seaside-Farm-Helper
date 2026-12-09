@@ -6,15 +6,41 @@ final class ScreenReadCycle {
     final int width, height, rotation;
     private final long started;
     private long entered, finished;
+    private long captureRequested = -1;
     private final long[] elapsed = new long[Stage.values().length];
     private Stage stage = Stage.CAPTURE;
-    private boolean closed;
+    private boolean closed, cancelled;
 
     ScreenReadCycle(long now, int width, int height, int rotation) {
         this.started = this.entered = now;
         this.width = width;
         this.height = height;
         this.rotation = rotation;
+    }
+
+    /**
+     * Record immediately before requesting the screenshot, using elapsed realtime.
+     * This intentionally includes screenshot delivery and all later processing in
+     * the frame age. A second request cannot make an old frame appear newer.
+     */
+    boolean captureRequested(long now) {
+        if (closed || stage != Stage.CAPTURE || captureRequested >= 0 || now < started
+                || now < 0) return false;
+        captureRequested = now;
+        return true;
+    }
+
+    /** Age is useful after successful completion, but never after cancellation. */
+    long frameAgeMillis(long now) {
+        if (cancelled || captureRequested < 0 || stage == Stage.CAPTURE
+                || now < captureRequested) return Long.MAX_VALUE;
+        return now - captureRequested;
+    }
+
+    /** This checks age only; callers must also validate the image and current scene. */
+    boolean frameFresh(long now, long maxAgeMillis) {
+        long age = frameAgeMillis(now);
+        return maxAgeMillis > 0 && age != Long.MAX_VALUE && age <= maxAgeMillis;
     }
 
     boolean advance(Stage next, long now) {
@@ -33,7 +59,7 @@ final class ScreenReadCycle {
         return true;
     }
 
-    void cancel(long now) { finish(now); }
+    void cancel(long now) { if (finish(now)) cancelled = true; }
     boolean active() { return !closed; }
 
     boolean geometryMatches(int width, int height, int rotation) {

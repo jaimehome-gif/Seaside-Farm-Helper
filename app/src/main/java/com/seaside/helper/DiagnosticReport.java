@@ -39,6 +39,7 @@ final class DiagnosticReport {
         report.append("\nCrop: ").append(text(data, "plotName", 100, "not recorded"));
         report.append('\n').append(text(data, "plotOutcome", 1024,
             "No detailed crop comparison recorded. Check Last harvest if available."));
+        if(data.containsKey("evidenceError"))report.append("\n\nSaved evidence\n").append(text(data,"evidenceError",1024,"Evidence save status unavailable."));
 
         report.append("\n\nThese sections may come from different attempts; compare their times. ");
         report.append("Screen recognition and a completed Android gesture do not confirm a harvest. ");

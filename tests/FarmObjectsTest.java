@@ -60,6 +60,8 @@ public final class FarmObjectsTest {
         FarmObjects.Match wheat=old.get("wheat");
         check(wheat!=null&&FarmObjects.stableAnchors(old,old,wheat)>=2);
         check(FarmObjects.harvestReady(old,wheat));
+        FarmObjects.Recheck current=FarmObjects.recheck(before.clone(),w,h,old,wheat);
+        check(current.ready&&current.target.same(wheat)&&current.stableLandmarks==2&&current.scene.farm());
         check(!FarmObjects.changedToSoil(old,old,wheat));
         outcome(old,old,wheat,FarmObjects.HarvestOutcome.CROP_UNCHANGED);
         outcome(old,null,wheat,FarmObjects.HarvestOutcome.NO_FRAME);
@@ -90,6 +92,9 @@ public final class FarmObjectsTest {
         check(newer.nearby("wheat",wheat.cx(),wheat.cy(),7,192*12)==null);
         check(FarmObjects.changedToSoil(old,newer,wheat));
         outcome(old,newer,wheat,FarmObjects.HarvestOutcome.SOIL_APPEARED);
+        // The local fresh frame is a complete before-tap image for outcome checks.
+        outcome(current.scene,newer,current.target,FarmObjects.HarvestOutcome.SOIL_APPEARED);
+        check(!FarmObjects.recheck(after,w,h,old,wheat).ready);
         check(!FarmObjects.harvestReady(newer,wheat));
         check(!FarmObjects.changedToSoil(old,FarmObjects.inspect(new int[w*h],w,h),wheat));
         int[] many=new int[w*h];Arrays.fill(many,0x85bc34);
@@ -157,10 +162,19 @@ public final class FarmObjectsTest {
         FarmObjects.Match pear=grove.get("pear tree");
         check(grove.matches("pear tree").size()==2);
         check(FarmObjects.stableAnchors(grove,grove,pear)==2);
+        FarmObjects.Recheck groveFresh=FarmObjects.recheck(trees,w,h,grove,pear);
+        check(groveFresh.ready&&groveFresh.scene.farm()&&groveFresh.scene.get("wheat")!=null);
+        check(groveFresh.scene.matches("pear tree").size()==2);
+        check(FarmObjects.stableAnchors(groveFresh.scene,grove,groveFresh.target)==2);
+        // Two anchors alone cannot replace the existing three-object-kind farm rule.
+        int[] missingWheat=trees.clone();
+        for(int y=wheat.y;y<wheat.y+wheat.h;y++)Arrays.fill(missingWheat,y*w+wheat.x,y*w+wheat.x+wheat.w,0x85bc34);
+        check(!FarmObjects.recheck(missingWheat,w,h,grove,pear).ready);
         int[] missingApple=trees.clone();
         for(int y=80;y<80+FarmObjects.T[3].h;y++)
             Arrays.fill(missingApple,y*w+355,y*w+355+FarmObjects.T[3].w,0x85bc34);
         check(FarmObjects.stableAnchors(grove,FarmObjects.inspect(missingApple,w,h),wheat)==1);
+        check(!FarmObjects.recheck(missingApple,w,h,grove,wheat).ready);
         FarmObjects.Match bigger=new FarmObjects.Match(wheat.name,wheat.x-3,wheat.y-3,wheat.w+6,wheat.h+6,0);
         check(!wheat.same(bigger));
         int[] pair=FarmObjects.harvestPair(orchardBefore,FarmObjects.inspect(picked,w,h),apple);
@@ -174,7 +188,12 @@ public final class FarmObjectsTest {
         FarmObjects.Match soil=orchardBefore.get("empty soil");
         FarmObjects.Match alreadyBare=new FarmObjects.Match("wheat",soil.cx()-12,soil.cy()-20,24,23,0);
         check(!FarmObjects.harvestReady(orchardBefore,alreadyBare));
+        boolean cancelled=false;
+        Thread.currentThread().interrupt();
+        try{FarmObjects.recheck(before,w,h,old,wheat);}catch(java.util.concurrent.CancellationException expected){cancelled=true;}
+        finally{Thread.interrupted();}
+        check(cancelled);
         consecutiveHarvests();
-        System.out.println("Farm objects, current-frame readiness, harvest outcome and fruit occlusion checks passed");
+        System.out.println("Farm objects, current-frame local recheck, readiness, harvest outcome and fruit occlusion checks passed");
     }
 }
