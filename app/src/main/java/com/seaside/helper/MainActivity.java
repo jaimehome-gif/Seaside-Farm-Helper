@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.43");
+        title.setText("My Farm Helper 3.44");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -44,6 +44,8 @@ public class MainActivity extends Activity {
             if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
             else startActivity(game);
         }); root.addView(launch);
+        Button diagnosticButton=new Button(this);diagnosticButton.setText("Last farm report");
+        diagnosticButton.setOnClickListener(v->showDiagnostic());root.addView(diagnosticButton);
         grownUpButton=new Button(this);grownUpButton.setText("Settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
         approveButton=new Button(this);approveButton.setText("Farm setup");approveButton.setOnClickListener(v->approveFamilyHelp());root.addView(approveButton);
         Button names=new Button(this);namesButton=names;names.setText("Name custom routines");
@@ -227,13 +229,24 @@ public class MainActivity extends Activity {
     }
     private void showDiagnostic(){
         android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
-        long at=p.getLong("at",0);String detail=p.getString("last","No automation diagnostic recorded.");
-        String trace=p.getString("trace","");if(!trace.isEmpty())detail+="\n\nLast farm session stages:\n"+trace;
-        if(at>0)detail+="\n"+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(at));
+        final String detail=DiagnosticReport.format(installedVersion(),android.os.Build.VERSION.SDK_INT,p.getAll());
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
-            .setTitle("Last automation diagnostic").setMessage(detail).setPositiveButton("OK",null);
+            .setTitle("Last automation diagnostic").setMessage(detail).setPositiveButton("Done",null)
+            .setNegativeButton("Copy report",(button,which)->{
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(clipboard==null){note("Clipboard unavailable.");return;}
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Farm Helper report",detail));
+                note("Farm report copied. Paste it when asking for help.");
+            });
         if(p.contains("plotPair"))dialog.setNeutralButton("Last harvest",(button,which)->showLastHarvest());
         dialog.show();
+    }
+    private String installedVersion(){
+        try{
+            android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
+            long code=android.os.Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+            return info.versionName+" ("+code+")";
+        }catch(android.content.pm.PackageManager.NameNotFoundException e){return "not available";}
     }
     private void showLastHarvest(){
         android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
@@ -250,9 +263,13 @@ public class MainActivity extends Activity {
         body.addView(caption);
         ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(image,new LinearLayout.LayoutParams(-1,(int)(140*getResources().getDisplayMetrics().density)));
-        new android.app.AlertDialog.Builder(this).setTitle("Last comparable harvest").setView(body)
-            .setPositiveButton("Done",null).setNeutralButton("Clear pictures",(dlg,which)->p.edit()
-                .remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").apply()).show();
+        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this).setTitle("Last comparable harvest").setView(body)
+            .setPositiveButton("Done",null);
+        if(FamilyAccess.advanced())dialog.setNeutralButton("Clear pictures",(dlg,which)->{
+            if(FamilyAccess.advanced())p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").apply();
+        });
+        android.app.AlertDialog shown=dialog.show();
+        shown.setOnDismissListener(dlg->{image.setImageDrawable(null);bitmap.recycle();});
     }
     private void exportBackup(){
         if(web==null)return;

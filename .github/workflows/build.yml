@@ -65,6 +65,12 @@ jobs:
           java -cp /tmp/mission-tests com.seaside.helper.VisualFarmTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmObjectsTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmReplayTest
+      - name: Test screen read lifecycle, overlay relocation and reports
+        run: |
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/ScreenReadCycle.java app/src/main/java/com/seaside/helper/FarmOverlay.java app/src/main/java/com/seaside/helper/DiagnosticReport.java tests/ScreenReadCycleTest.java tests/FarmOverlayTest.java tests/DiagnosticReportTest.java
+          java -cp /tmp/mission-tests com.seaside.helper.ScreenReadCycleTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmOverlayTest
+          java -cp /tmp/mission-tests com.seaside.helper.DiagnosticReportTest
       - name: Assemble debug APK (retry dependency rate limit only)
         shell: bash
         run: |
@@ -79,9 +85,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > /tmp/helper-permissions.txt
           if grep -q "android.permission.INTERNET" /tmp/helper-permissions.txt; then echo "Unexpected INTERNET permission"; exit 1; fi
-          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.43.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Seaside-Farm-Helper-3.44.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seaside-farm-helper-debug
-          path: Seaside-Farm-Helper-3.43.apk
+          path: Seaside-Farm-Helper-3.44.apk
           if-no-files-found: error

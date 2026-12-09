@@ -1,6 +1,20 @@
 # Work handover — Seaside Farm Helper
 
-Updated 30 November 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
+Updated 9 December 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
+
+## 3.44 recovery repair — 9 December 2026
+
+Based on `917faa9629655c528e1421222f206357b7ef06d2` (3.43, versionCode 58). The 3.43 workflow actually passed in [run 46843975414](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/46843975414); the old chat's 3.31 build and proposed 3.25 target were stale. This update is 3.44, versionCode 59.
+
+- Reproduced a concrete screenshot-pipeline bug: the old clarity gate sampled only the left strip. The existing real farm crop, placed in the replay frame, was rejected before crop matching. Clarity now examines six interior regions and requires detail in two columns, retaining the existing contrast/density thresholds. Replay now includes the clarity gate and rejects strongly blurred scenery; small sharp controls and system-bar detail are negative tests.
+- Fixed lost foreground-window callbacks after OCR and after crop matching, which could leave `semanticRun` busy without any queued work. `ScreenReadCycle` supplies one terminal result, stage timings and a display/rotation snapshot. STOP, timeout and superseded requests cannot publish late OCR/matcher output. A failed read returns control to the existing bounded retry/stop flow.
+- If every eligible visual crop is covered by the helper, the simple panel may move once to the opposite side. The predicted position must clear the crop; a fresh full scan and independent pre-tap read follow. Actual bounds are checked before dispatch. Crop thresholds, two-landmark check, five-tap limit and three-minute foreground limit remain.
+- Advanced mode now has the same recognition-based **Farm all** entry. Its former recorded-position **Farm All** action is named **Saved farm** and explains missing layout/recording requirements. Saved routines and the existing Play game action are retained.
+- **Last farm report** is directly accessible from the helper home screen without entering a PIN. **Copy report** is user initiated. Installed version, separately dated/versioned status, read summary, capture/OCR/matcher timings and session stages are included. The existing cropped before/after review remains; no screenshots are uploaded.
+
+Validation: dashboard regression suite (46 assertions) and all 18 native test executables pass with exact Temurin JDK 17. The new replay test fails against the original clarity gate and passes with the repair. Separate code review found no blocking lifecycle/overlay issue. Local Gradle 8.9 APK assembly passed; signature verification passed, package/version are `com.seaside.helper` / 3.44 (59), and INTERNET permission is absent. The existing workflow uses Android debug signing; local and CI keys are not assumed interchangeable. CI/artifact confirmation is pending at this source checkpoint; share only the final verified artifact and record its certificate comparison separately.
+
+Physical phone acceptance remains outstanding. These are reproduced implementation repairs, not proof of an actual harvest or 24/7 autonomy. No new planting, animal feeding, production or mission-completion action categories were enabled. Next: install the verified 3.44 APK, open the clear main farm and tap **Farm all**. If no job completes, return to **Last farm report → Copy report**; use **Show targets** to inspect detection and **Last harvest** plus in-game inventory after an actual gesture. Do not add more hypothetical labels instead of examining this evidence.
 
 ## 3.43 recovery checkpoint — 2 December 2026
 

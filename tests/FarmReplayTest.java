@@ -7,12 +7,19 @@ import javax.imageio.ImageIO;
 
 /** Run from repository root. Fixtures contain only cropped game scenery. */
 public final class FarmReplayTest {
-    static FarmObjects.Result scene(String name,int dx,int dy) throws Exception {
+    static int[] pixels(String name,int dx,int dy) throws Exception {
         BufferedImage crop=ImageIO.read(new File("tests/fixtures/"+name+".png"));
         int w=480,h=221;
         int[] pixels=new int[w*h];
         crop.getRGB(0,0,crop.getWidth(),crop.getHeight(),pixels,dy*w+dx,w);
-        return FarmObjects.inspect(pixels,w,h);
+        return pixels;
+    }
+    static FarmObjects.Result scene(String name,int dx,int dy) throws Exception {
+        int[] pixels=pixels(name,dx,dy);
+        // Exercise the same clarity gate as FarmTapService before matching crops.
+        if(!VisualFarm.inspect(pixels,480,221).clear)
+            throw new AssertionError("clear screenshot crop rejected: "+name);
+        return FarmObjects.inspect(pixels,480,221);
     }
     public static void main(String[] args) throws Exception {
         FarmObjects.Result farm=scene("farm",120,64);
@@ -32,6 +39,13 @@ public final class FarmReplayTest {
         if(!FarmObjects.selectionReport(farm,Collections.emptyList(),m->false).contains("eligible 0"))throw new AssertionError("blocked crop report");
         if(!FarmObjects.selectionReport(coast,Collections.emptyList(),m->true).contains("not confirmed"))throw new AssertionError("coast rejection report");
         if(!FarmObjects.selectionReport(null,Collections.emptyList(),m->true).contains("No visual"))throw new AssertionError("missing scan report");
-        System.out.println("Screenshot replay passed for ripe crops, unchanged crops, a shifted view and the coast. Rejection reporting passed.");
+        // A strongly blurred version of the actual scenery must still be rejected.
+        BufferedImage source=new BufferedImage(480,221,BufferedImage.TYPE_INT_RGB);
+        source.setRGB(0,0,480,221,pixels("farm",120,64),0,480);
+        float[] weights=new float[41*41];Arrays.fill(weights,1f/weights.length);
+        BufferedImage blurred=new java.awt.image.ConvolveOp(new java.awt.image.Kernel(41,41,weights)).filter(source,null);
+        int[] blurredPixels=blurred.getRGB(0,0,480,221,null,0,480);
+        if(VisualFarm.clear(blurredPixels,480,221))throw new AssertionError("blurred scenery accepted");
+        System.out.println("Screenshot replay passed through clarity and crop matching for ripe crops, unchanged crops, a shifted view and the coast. Blurred scenery rejected.");
     }
 }

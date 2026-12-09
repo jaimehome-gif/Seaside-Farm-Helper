@@ -18,7 +18,9 @@ The application is not considered autonomous just because compilation, parser te
 6. Only after these pass, expand repeated foreground operation. Report device acceptance separately from CI.
 
 ## Next user test
-Open the main farm, tap Show targets first (no taps) and capture the boxes if wrong or absent. Then tap Farm all once. Capture the final status (tap status to expand). If a tap was sent, review Last automation diagnostic → Last harvest and verify inventory. Do not ask user to repeat known setup or reinstall repeatedly without a reason.
+Open the clear main farm and tap **Farm all** once. In 3.44 this recognition entry is present in both simple and advanced panels; **Saved farm** is the separate recorded-position action. The helper may move its controls once if they cover an eligible crop, then rereads the screen before selecting an action.
+
+Return to the helper and open **Last farm report → Copy report** if no job completes; no PIN is needed to read/copy it. The report includes the installed version and separate timestamps/versions for the last status, screen read and farm session. Capture/text/matching timings identify stalls. **Show targets** remains a read-only way to inspect missing or wrong candidate boxes. If a gesture was sent, review **Last harvest** and verify actual inventory change. Do not ask the user to repeat known setup or reinstall repeatedly without a reason.
 
 ## Work continuity
 Read this and AGENTS.md/WORK_HANDOVER.md on build/android-v2. Use actual device evidence to decide the next change. Do not use speculative labels or synthetic tests as evidence of full autonomy.

@@ -22,15 +22,29 @@ final class VisualFarm {
     private static int gray(int v){return (77*((v>>16)&255)+150*((v>>8)&255)+29*(v&255))>>8;}
     static boolean clear(int[] p,int w,int h){
         if(p==null||w<32||h<32||p.length!=w*h)return false;
-        int total=0,edges=0;
-        // Use the left-hand interior, away from Android system bars and the helper.
-        for(int y=h/8;y<7*h/8-1;y++)for(int x=w/32;x<w/4-1;x++){
-            int v=gray(p[y*w+x]);
-            if(Math.abs(v-gray(p[y*w+x+1]))>12)edges++;
-            if(Math.abs(v-gray(p[(y+1)*w+x]))>12)edges++;
-            total+=2;
+        // Water or grass on the left does not make a detailed farm on the right blurry.
+        // The helper hides itself before capture. Check separate interior regions,
+        // retaining the existing edge threshold and requiring detail in two columns
+        // so one small, sharp control cannot make an otherwise flat image pass.
+        int detailedColumns=0;
+        int left=w/10,right=w-w/10,top=h/8,bottom=h-h/8;
+        for(int column=0;column<3;column++){
+            boolean detailed=false;
+            for(int row=0;row<2;row++){
+                int x0=left+(right-left)*column/3,x1=left+(right-left)*(column+1)/3;
+                int y0=top+(bottom-top)*row/2,y1=top+(bottom-top)*(row+1)/2;
+                int total=0,edges=0;
+                for(int y=y0;y<y1-1;y++)for(int x=x0;x<x1-1;x++){
+                    int v=gray(p[y*w+x]);
+                    if(Math.abs(v-gray(p[y*w+x+1]))>12)edges++;
+                    if(Math.abs(v-gray(p[(y+1)*w+x]))>12)edges++;
+                    total+=2;
+                }
+                if(total>0&&edges*100>=total*2)detailed=true;
+            }
+            if(detailed)detailedColumns++;
         }
-        return total>0&&edges*100>=total*2;
+        return detailedColumns>=2;
     }
     private static int sum(int[] a,int stride,int x,int y,int x2,int y2){return a[y2*stride+x2]-a[y*stride+x2]-a[y2*stride+x]+a[y*stride+x];}
     static Result inspect(int[] p,int w,int h){
