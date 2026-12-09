@@ -17,11 +17,21 @@ Based on `6994d65807fcdb6475b7099a27fc631c3db8ba92`. This update is **3.46, vers
 
 ### Validation and outstanding work
 
-All 23 native test executables passed under the exact JDK 17 used by CI; new scheduler coverage has 323 assertions, gesture lifecycle 30, ZIP evidence 39, persistence codec 29. Backup coverage has 68 assertions, the dashboard has 67 and signing safeguards have 20. The full original farm photo reproduced all seven reference kinds; the separate coast photo did not classify as a farm. Composed seed/sprout/green-ear negatives reject harvest readiness at three sizes. These are replay/implementation checks, not observed game transitions. Local release assembly passed; exact final CI, signed artifact and delivery identifiers will be recorded after verification.
+All 23 native test executables passed under the exact JDK 17 used by CI; new scheduler coverage has 323 assertions, gesture lifecycle 30, ZIP evidence 39, persistence codec 29. Backup coverage has 68 assertions, the dashboard has 67 and signing safeguards have 20. The full original farm photo reproduced all seven reference kinds; the separate coast photo did not classify as a farm. Composed seed/sprout/green-ear negatives reject harvest readiness at three sizes. These are replay/implementation checks, not observed game transitions. Local release assembly and the exact PR workflow passed; the verified release record follows.
 
 Reuse the private release identity pinned by 3.45, certificate SHA-256 `aa0c53a056953149a095a6b2aee41bb74943beee5619328d54c911b3f742a7fd`. This higher-version release is intended to update 3.45 in place. Do not regenerate the key or instruct a 3.45 user to uninstall. Public CI artifacts remain unsigned staging inputs.
 
 Next decisive evidence: run this build on the actual farm, check an inventory change, and attach its exported evidence ZIP. Graphical seed-menu choices, untrained feeding/restocking, repeat crop-growth cycles, mission completion and unattended 24/7 operation are still unverified. Asset names and synthetic tests cannot authorize guessed controls. Keep existing working planners/routines and use the new evidence to target the next implementation.
+
+### Verified 3.46 release record
+
+- Source commit: `28a34788c743f177f87617c159a6b7926d49923e`; source tree `8841e07124c6e6dbf3bd4e14c421ae1702dd8720`.
+- PR #1 workflow [run 48207980843](https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions/runs/48207980843), job `147976643284`, completed successfully. All test groups, release assembly, unsigned staging inspection and artifact upload passed.
+- Artifact `16239154610`, `seaside-farm-helper-unsigned`; archive SHA-256 `d106985ba6ae9c25d1386017435c61439eb9aa8a78e68db355c61fc28ca59a75`. Its only entry is `Seaside-Farm-Helper-3.46-unsigned.apk`, SHA-256 `6264329bec0af5a696cb10cdc0111ed6cefded7170d5cbc66239bac2ab6509c6`. The archive digest and source head were checked before signing.
+- Final signed installer: `Seaside-Farm-Helper-3.46.apk`, package `com.seaside.helper`, version `3.46` (61), 45,722,125 bytes. APK SHA-256 `05f2a14fa936b069a929548b45a23e6f5550ca0573c8d6dc6a8ec269507c136f`.
+- Signer certificate SHA-256 `aa0c53a056953149a095a6b2aee41bb74943beee5619328d54c911b3f742a7fd`, matching the retained 3.45 identity. The protected signer verified package/version, nondebuggable status, absence of INTERNET permission, signature and 16-KiB ZIP alignment before publishing.
+- Durable delivery: Library file `libfile_fde3_f-450d8716c450819180113f60656ac8fa_97c40c4419d4819199323d7ab8e7f554`, file ID `file_00000000f06c8210b61b706604d445ee`, version 0. The saved size and local SHA-256 were rechecked; identity/version attributes were applied. [Signed APK](https://chatgpt.com/library?file_id=libfile_fde3_f-450d8716c450819180113f60656ac8fa_97c40c4419d4819199323d7ab8e7f554&account_id=personal).
+- The final source review found no remaining concrete blocker in the new queue, local crop check, timeout or evidence paths. No actual Android phone installation, game action, inventory gain, planting cycle or 24/7 run was observed.
 
 ## 3.45 signing, migration and crop-state repair — 9 December 2026
 
