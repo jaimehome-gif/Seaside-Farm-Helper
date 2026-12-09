@@ -3,7 +3,8 @@ const html=fs.readFileSync('app/src/main/assets/helper.html','utf8'),js=html.spl
 const nodes=new Map();
 function element(){return {value:'',textContent:'',className:'',dataset:{},children:[],style:{},hidden:false,checked:false,classList:{toggle(){},add(){},remove(){}},append(...x){this.children.push(...x);},appendChild(x){this.children.push(x);return x;},replaceChildren(...x){this.children=x;},setAttribute(){},addEventListener(n,f){this['on'+n]=f;},dispatchEvent(e){if(this['on'+e.type])this['on'+e.type](e);},scrollIntoView(){},focus(){},click(){},remove(){}};}
 for(const m of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)){const n=element(),v=m[0].match(/\bvalue="([^"]*)"/);if(v)n.value=v[1];nodes.set(m[1],n);}
-const document={getElementById:id=>nodes.get(id)||null,createElement:element,querySelectorAll:()=>[]};
+const documentEvents=new Map(),intervals=[];
+const document={getElementById:id=>nodes.get(id)||null,createElement:element,querySelectorAll:()=>[],addEventListener:(name,callback)=>documentEvents.set(name,callback)};
 const data=new Map(),localStorage={getItem:k=>data.has(k)?data.get(k):null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)};
 const tests=`
  assert.ok(typeof todayRefresh==='function','dashboard startup');
@@ -50,6 +51,28 @@ const tests=`
  $('moneyBalance313').value='';assert.equal(coinCandidates314().length,0);
  const surplusCycle=cycleBudget33({stock:100,reserve:10,input:2,goal:5,yield:2,machines:4,minutes:10});
  assert.equal(surplusCycle.batches,3);assert.equal(surplusCycle.output,6);assert.equal(surplusCycle.minutes,10);
+
+ // Reproduce the restore gap: native storage has changed, but the old page and its timers still exist.
+ state={timers:[{id:'old-timer',name:'Old wheat',note:'',duration:1,start:1,end:2,alerted:false}],profits:[],stock:[],tasks:[{id:'old-task',name:'Old plan',done:false}]};
+ guide.date=extra.day=dailyTracker.day=apkCheck.day='2000-01-01';lastClaimDay='2000-01-01';
+ const migratedKeys=['seaside-helper-v1','seaside-resource-plans-v1','seaside-official-bonus-guide-v1','seaside-extra-checks-v1','seaside-daily-v3','seaside-cloud-unlocks-v1','seaside-rates-v1','seaside-game-file-checks-v1','seaside-blueprints-v1','seaside-chain-v1','seaside-claim-board-v1','seaside-cycle-plans-v1','seaside-missions-v1','seaside-money-v1'];
+ const migrated=new Map(migratedKeys.map((key,i)=>[key,JSON.stringify({restored:key,record:i})]));
+ window.farmBackupPaused=true;
+ for(const [key,value] of migrated)localStorage.setItem(key,value);
+ assert.equal(intervals.length,9,'exercise every scheduled dashboard callback');
+ for(const callback of intervals)callback();
+ for(const [key,value] of migrated)assert.equal(localStorage.getItem(key),value,'restore survives old-page callback: '+key);
+ assert.equal(state.timers[0].alerted,false,'old overdue timer cannot change state during restore');
+ assert.deepEqual([guide.date,extra.day,dailyTracker.day,apkCheck.day,lastClaimDay],Array(5).fill('2000-01-01'),'day rollover callbacks stay paused until reload or recovery');
+ let prevented=false,stopped=false;
+ documentEvents.get('click')({preventDefault(){prevented=true;},stopImmediatePropagation(){stopped=true;}});
+ assert.ok(prevented&&stopped,'old-page input stays blocked during pending recovery');
+ // Snapshot-only export resumes the same page; callbacks must become live again.
+ window.farmBackupPaused=false;
+ for(const callback of intervals)callback();
+ assert.equal(state.timers[0].alerted,true,'timers resume after a read-only export');
+ assert.equal(JSON.parse(localStorage.getItem(KEY)).tasks[0].name,'Old plan','resumed timer persists the current in-memory plan');
+ assert.equal(guide.date,localDay(),'day rollover resumes after export');
  `;
-new Function('document','localStorage','window','setInterval','setTimeout','Event','assert',js+'\n'+tests)(document,localStorage,{},()=>0,()=>0,class{constructor(type){this.type=type;}},assert);
-console.log('Dashboard startup and 46 regression assertions passed (simulated DOM).');
+new Function('document','localStorage','window','setInterval','setTimeout','Event','assert','intervals','documentEvents',js+'\n'+tests)(document,localStorage,{},callback=>intervals.push(callback),()=>0,class{constructor(type){this.type=type;}},assert,intervals,documentEvents);
+console.log('Dashboard startup and 67 regression assertions passed (simulated DOM).');

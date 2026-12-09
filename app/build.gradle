@@ -2,8 +2,37 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.seaside.helper'
  compileSdk 35
- defaultConfig { applicationId 'com.seaside.helper'; minSdk 26; targetSdk 35; versionCode 59; versionName '3.44' }
+ defaultConfig { applicationId 'com.seaside.helper'; minSdk 26; targetSdk 35; versionCode 60; versionName '3.45' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ buildTypes {
+  release {
+   debuggable false
+   minifyEnabled false
+   // Public CI may build staging APKs, but must never substitute its debug key.
+   signingConfig null
+  }
+ }
 }
 
 dependencies { implementation 'com.google.mlkit:text-recognition:16.0.1' }
+
+def releaseScript = rootProject.file('scripts/release_apk.py')
+def releasePython = providers.environmentVariable('SEASIDE_PYTHON').orElse('python3')
+def checkReleaseIdentity = tasks.register('checkReleaseSigning', Exec) {
+ group = 'verification'
+ description = 'Require external private signing files and the committed certificate pin.'
+ commandLine releasePython.get(), releaseScript, 'preflight'
+}
+// This ordering only applies when checkReleaseSigning is requested. Public CI's
+// assembleRelease intentionally remains an unsigned, non-installable build.
+tasks.configureEach {
+ if (name == 'preReleaseBuild') mustRunAfter(checkReleaseIdentity)
+}
+tasks.register('verifiedReleaseApk', Exec) {
+ group = 'build'
+ description = 'Build and sign a verified release with the external pinned identity.'
+ dependsOn checkReleaseIdentity, 'assembleRelease'
+ commandLine releasePython.get(), releaseScript, 'sign',
+     '--input', layout.buildDirectory.file('outputs/apk/release/app-release-unsigned.apk').get().asFile,
+     '--output', layout.buildDirectory.file("outputs/apk/verified/Seaside-Farm-Helper-${android.defaultConfig.versionName}.apk").get().asFile
+}

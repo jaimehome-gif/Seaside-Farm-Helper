@@ -31,6 +31,11 @@ public final class DiagnosticReportTest {
         data.put("trace", "Started foreground farm session\nStopped: no stable target");
         data.put("traceAt", 3000L);
         data.put("traceVersion", "3.42 (57)");
+        data.put("plotAt", 4000L);
+        data.put("plotVersion", "3.45");
+        data.put("plotName", "wheat");
+        data.put("plotOutcome", "The ready crop reference still matches at the tapped position.");
+        data.put("plotPair", "private image data must not be included");
         data.put("unrelatedAccountValue", "must not be included");
         String report = format(data);
         check(report.contains("Last status\nRecorded: 1970-01-01 00:00:01 UTC\nRecorded app: 3.43 (58)"), "Status retains its own date and version");
@@ -39,6 +44,9 @@ public final class DiagnosticReportTest {
         check(report.contains("capture 320 ms; OCR 410 ms; matching 620 ms") && report.contains("Read 11 text lines"), "Timings and screen result are retained");
         check(!report.contains("must not be included"), "Only allowlisted diagnostic fields may be copied");
         check(report.contains("different attempts; compare their times"), "Separate observations must not be presented as one run");
+        check(report.contains("Last comparable crop images\nRecorded: 1970-01-01 00:00:04 UTC\nRecorded app: 3.45"), "Crop comparison retains its own date and version");
+        check(report.contains("Crop: wheat\nThe ready crop reference still matches"), "Copy report explains the actual crop comparison");
+        check(!report.contains("private image data"), "Images must not be copied with diagnostic text");
 
         data.put("last", 42);
         data.put("at", "bad timestamp");
@@ -48,10 +56,15 @@ public final class DiagnosticReportTest {
         data.put("traceAt", Long.MAX_VALUE);
         data.put("readTiming", false);
         data.put("version", null);
+        data.put("plotAt", Long.MAX_VALUE);
+        data.put("plotVersion", 45);
+        data.put("plotName", false);
+        data.put("plotOutcome", new Object());
         report = format(data);
         check(report.contains("No automation diagnostic recorded yet.") && report.contains("Recorded app: not recorded"), "Malformed status fields must be harmless");
         check(report.contains("No screen-read details recorded yet.") && report.contains("Timing: not recorded"), "Malformed read fields must be harmless");
         check(report.contains("No farm-session stages recorded yet.") && report.contains("Started: not recorded") && !report.contains("1970-"), "Malformed dates must not leak into other sections");
+        check(report.contains("No detailed crop comparison recorded.") && report.contains("Crop: not recorded"), "Malformed crop comparison fields must be harmless");
         data.put("trace", "x".repeat(10000));
         report = format(data);
         check(report.contains("[truncated]") && report.length() < 10000, "Oversized diagnostics must stay bounded");

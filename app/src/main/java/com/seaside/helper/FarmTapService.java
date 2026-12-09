@@ -912,7 +912,6 @@ public class FarmTapService extends AccessibilityService {
                     trace("Android completed gesture; game outcome not yet known");
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
-                        if(after==null||!after.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()){halt("One visual tap sent; result unknown. No retry.");return;}
                         verifyVisualOutcome(token,tapFrame,wheat,after,false);
                     }),1800);
                 }
@@ -921,7 +920,7 @@ public class FarmTapService extends AccessibilityService {
             if(!sent)halt("Visual harvest could not be sent.");
         }),800);
     }
-    private void recordHarvestPair(FarmObjects.Result before,FarmObjects.Result after,FarmObjects.Match target,boolean changed){
+    private void recordHarvestPair(FarmObjects.Result before,FarmObjects.Result after,FarmObjects.Match target,FarmObjects.HarvestOutcome outcome){
         int[] pixels=FarmObjects.harvestPair(before,after,target);
         if(pixels==null)return;
         Bitmap image=Bitmap.createBitmap(pixels,target.w*2,target.h,Bitmap.Config.ARGB_8888);
@@ -930,24 +929,35 @@ public class FarmTapService extends AccessibilityService {
             if(!image.compress(Bitmap.CompressFormat.PNG,100,bytes))return;
             getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit()
                 .putString("plotPair",android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP))
-                .putString("plotName",target.name).putBoolean("plotChanged",changed)
+                .putString("plotName",target.name).putBoolean("plotChanged",outcome.changed)
+                .putString("plotOutcome",outcome.message).putString("plotVersion",installedVersion())
                 .putLong("plotAt",System.currentTimeMillis()).apply();
         }finally{image.recycle();}
     }
     private void verifyVisualOutcome(int token,FarmObjects.Result before,FarmObjects.Match target,ArrayList<MissionGoal> rows,boolean finalRead){
         if(token!=generation||!semanticRun)return;
-        if(!inGame()||FamilyAccess.advanced()||rows==null||!rows.isEmpty()||!semanticTextSafe||farmObjects==null||lastScreen==null||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("Visual action result unknown. No repeat.");return;}
-        if(!FarmObjects.harvestChanged(before,farmObjects,target)){
+        if(rows==null||farmObjects==null||lastScreen==null){
+            String reason=readFailure.isEmpty()?"no comparable crop image was available":readFailure;
+            trace("Post-tap read failed: "+reason);
+            halt("One visual tap sent; the result could not be read: "+reason+". No repeat tap.");return;
+        }
+        if(!inGame()||FamilyAccess.advanced()||!rows.isEmpty()||!semanticTextSafe||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline){halt("One visual tap sent; the farm view is no longer confirmed. No repeat tap.");return;}
+        FarmObjects.HarvestOutcome outcome=FarmObjects.harvestOutcome(before,farmObjects,target);
+        trace((finalRead?"Final":"First")+" post-tap check for "+target.name+": "+outcome.name()+". "+outcome.message);
+        if(!outcome.changed){
             if(!finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2){
                 safetyMessage="Waiting for harvest animation to finish…";updateStatus();
                 main.postDelayed(()->readScreenText(after->verifyVisualOutcome(token,before,target,after,true)),2200);
                 return;
             }
-            if(finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2)recordHarvestPair(before,farmObjects,target,false);
-            halt("I tapped "+target.name+" once. I could not see it change. Check your farm inventory.");return;
+            if(finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2)recordHarvestPair(before,farmObjects,target,outcome);
+            halt("I tapped "+target.name+" once. "+outcome.message+" No repeat tap. Check your farm inventory.");return;
         }
-        recordHarvestPair(before,farmObjects,target,true);
-        trace("Local visual outcome matched for "+target.name+"; inventory not checked");
+        recordHarvestPair(before,farmObjects,target,outcome);
+        // Successful local verification already requires two stationary landmarks.
+        // Use that verified scene for the next job so harvested landmarks are not
+        // mistaken for camera motion. Never advance this reference on uncertainty.
+        visualBaseline=farmObjects;visualBaselineTarget=target;
         visualHarvested++;semanticIdle=0;
         if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visual harvest changes. Check inventory.");return;}
         safetyMessage=visualHarvested+" harvest changes verified. Looking for next job…";updateStatus();
@@ -1235,6 +1245,7 @@ public class FarmTapService extends AccessibilityService {
                 if(!usefulSample(v))throw new IllegalArgumentException();
                 autoAnchors.add(new PointF(x,y));autoAnchorSamples.add(v);
             }
+            if(Math.hypot(autoAnchors.get(0).x-autoAnchors.get(1).x,autoAnchors.get(0).y-autoAnchors.get(1).y)<=dp(85))throw new IllegalArgumentException();
         }catch(Exception e){autoAnchors.clear();autoAnchorSamples.clear();}
     }
     private void saveAutoAnchors(){

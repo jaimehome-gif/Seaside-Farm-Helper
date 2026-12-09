@@ -2,8 +2,47 @@ package com.seaside.helper;
 import java.util.Arrays;
 public final class FarmObjectsTest {
     static void check(boolean b){if(!b)throw new AssertionError("Farm reference assertion");}
+    static void outcome(FarmObjects.Result before,FarmObjects.Result after,FarmObjects.Match target,FarmObjects.HarvestOutcome expected){
+        FarmObjects.HarvestOutcome actual=FarmObjects.harvestOutcome(before,after,target);
+        if(actual!=expected)throw new AssertionError("Expected "+expected+", got "+actual);
+        check(FarmObjects.harvestChanged(before,after,target)==expected.changed);
+    }
     static void draw(int[] p,int w,FarmObjects.Template t,int x,int y){
         for(int j=0;j<8;j++)for(int i=0;i<8;i++)for(int yy=y+j*t.h/8;yy<y+(j+1)*t.h/8;yy++)for(int xx=x+i*t.w/8;xx<x+(i+1)*t.w/8;xx++)p[yy*w+xx]=t.p[j*8+i];
+    }
+    static void consecutiveHarvests(){
+        // Synthetic accepted transitions, not independent after-harvest game evidence.
+        // Three harvested vines exhaust the first frame's capped anchor candidates.
+        int w=480,h=221;int[] pixels=new int[w*h];Arrays.fill(pixels,0x85bc34);
+        for(int x:new int[]{90,180,270,360})draw(pixels,w,FarmObjects.T[4],x,85);
+        draw(pixels,w,FarmObjects.T[3],140,150);
+        draw(pixels,w,FarmObjects.T[0],320,155);
+        FarmObjects.Result first=FarmObjects.inspect(pixels,w,h),current=first;
+        FarmObjects.Match firstTarget=null,lastTarget=null;
+        java.util.List<FarmObjects.Match> attempted=new java.util.ArrayList<>();
+        for(int i=0;i<3;i++){
+            FarmObjects.Match job=FarmObjects.nextHarvest(current,attempted,
+                    java.util.Arrays.asList(MissionGoal.of(2,"grapes",0,20)),m->true);
+            check(job!=null&&job.name.equals("grapes"));
+            if(firstTarget==null)firstTarget=job;
+            lastTarget=job;attempted.add(job);
+            for(int y=job.y;y<job.y+job.h;y++)for(int x=job.x;x<job.x+job.w;x++){
+                int index=y*w+x,value=pixels[index],r=(value>>16)&255,g=(value>>8)&255,b=value&255;
+                if(r>=50&&b>=45&&r*10>g*12&&b*10>g*11)pixels[index]=0x46af0e;
+            }
+            FarmObjects.Result after=FarmObjects.inspect(pixels,w,h);
+            outcome(current,after,job,FarmObjects.HarvestOutcome.FRUIT_REDUCED);
+            current=after;
+        }
+        FarmObjects.Result fresh=FarmObjects.inspect(pixels.clone(),w,h);
+        FarmObjects.Match next=FarmObjects.nextHarvest(fresh,attempted);
+        check(next!=null&&next.name.equals("wheat")&&FarmObjects.stableAnchors(fresh,fresh,next)>=2);
+        check(FarmObjects.stableAnchors(first,fresh,firstTarget)<2);
+        check(FarmObjects.stableAnchors(current,fresh,lastTarget)>=2);
+        // Updating only after an accepted transition must still reject a later pan.
+        int[] moved=new int[w*h];Arrays.fill(moved,0x85bc34);
+        for(int y=0;y<h;y++)System.arraycopy(pixels,y*w,moved,y*w+8,w-8);
+        check(FarmObjects.stableAnchors(current,FarmObjects.inspect(moved,w,h),lastTarget)<2);
     }
     public static void main(String[] args){
         int w=480,h=221;int[] p=new int[w*h];Arrays.fill(p,0x85bc34);
@@ -20,7 +59,26 @@ public final class FarmObjectsTest {
         FarmObjects.Result old=FarmObjects.inspect(before,w,h);
         FarmObjects.Match wheat=old.get("wheat");
         check(wheat!=null&&FarmObjects.stableAnchors(old,old,wheat)>=2);
+        check(FarmObjects.harvestReady(old,wheat));
         check(!FarmObjects.changedToSoil(old,old,wheat));
+        outcome(old,old,wheat,FarmObjects.HarvestOutcome.CROP_UNCHANGED);
+        outcome(old,null,wheat,FarmObjects.HarvestOutcome.NO_FRAME);
+        outcome(old,new FarmObjects.Result(w,h),wheat,FarmObjects.HarvestOutcome.NO_FRAME);
+        // Cached Match.error is not evidence that a crop remains in another frame.
+        int[] flat=new int[w*h];Arrays.fill(flat,0x85bc34);
+        FarmObjects.Result blank=FarmObjects.inspect(flat,w,h);
+        check(!FarmObjects.harvestReady(blank,wheat));
+        check(!FarmObjects.harvestReady(new FarmObjects.Result(w,h),wheat));
+        check(!FarmObjects.harvestReady(old,new FarmObjects.Match("wheat",-1,wheat.y,wheat.w,wheat.h,0)));
+        check(!FarmObjects.harvestReady(old,new FarmObjects.Match("wheat",wheat.x,wheat.y,Integer.MAX_VALUE,wheat.h,0)));
+        check(!FarmObjects.harvestReady(old,new FarmObjects.Match("wheat",wheat.x,wheat.y,0,wheat.h,0)));
+        check(!FarmObjects.harvestReady(old,new FarmObjects.Match("wheat",wheat.x,wheat.y,wheat.w,wheat.h,-1)));
+        outcome(blank,old,wheat,FarmObjects.HarvestOutcome.NOT_READY);
+        outcome(old,blank,wheat,FarmObjects.HarvestOutcome.SCENE_CHANGED);
+        // A vanished crop with stable landmarks is unknown, not automatically soil/growing.
+        int[] hiddenCrop=before.clone();
+        for(int y=wheat.y;y<wheat.y+wheat.h;y++)Arrays.fill(hiddenCrop,y*w+wheat.x,y*w+wheat.x+wheat.w,0x85bc34);
+        outcome(old,FarmObjects.inspect(hiddenCrop,w,h),wheat,FarmObjects.HarvestOutcome.UNKNOWN);
         int[] after=new int[w*h];Arrays.fill(after,0x85bc34);
         draw(after,w,FarmObjects.T[2],170,85);
         draw(after,w,FarmObjects.T[3],355,80);
@@ -31,6 +89,8 @@ public final class FarmObjectsTest {
         check(newer.get("wheat")!=null);
         check(newer.nearby("wheat",wheat.cx(),wheat.cy(),7,192*12)==null);
         check(FarmObjects.changedToSoil(old,newer,wheat));
+        outcome(old,newer,wheat,FarmObjects.HarvestOutcome.SOIL_APPEARED);
+        check(!FarmObjects.harvestReady(newer,wheat));
         check(!FarmObjects.changedToSoil(old,FarmObjects.inspect(new int[w*h],w,h),wheat));
         int[] many=new int[w*h];Arrays.fill(many,0x85bc34);
         draw(many,w,FarmObjects.T[0],282,123);
@@ -60,7 +120,9 @@ public final class FarmObjectsTest {
             int i=y*w+x,v=picked[i],red=(v>>16)&255,green=(v>>8)&255,blue=v&255;
             if(red>100&&red*4>green*5&&red*20>blue*27)picked[i]=0x4b9e1c;
         }
-        check(FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(picked,w,h),apple));
+        FarmObjects.Result orchardAfter=FarmObjects.inspect(picked,w,h);
+        check(FarmObjects.fruitCollected(orchardBefore,orchardAfter,apple));
+        outcome(orchardBefore,orchardAfter,apple,FarmObjects.HarvestOutcome.FRUIT_REDUCED);
         int[] obscured=orchard.clone();
         for(int i=0;i<picked.length;i++)if(picked[i]!=orchard[i])obscured[i]=0x282830;
         check(!FarmObjects.fruitCollected(orchardBefore,FarmObjects.inspect(obscured,w,h),apple));
@@ -83,6 +145,7 @@ public final class FarmObjectsTest {
                 if(isFruit)collected[i]=0x25822c;
             }
             check(FarmObjects.harvestChanged(original,FarmObjects.inspect(collected,w,h),fruit));
+            outcome(original,FarmObjects.inspect(collected,w,h),fruit,FarmObjects.HarvestOutcome.FRUIT_REDUCED);
             check(!FarmObjects.harvestChanged(original,FarmObjects.inspect(new int[w*h],w,h),fruit));
             check(FarmObjects.missionPriority(fruit,java.util.Arrays.asList(MissionGoal.of(0,index==2?"pears":"grapes",0,3)))==0);
             check(FarmObjects.nextHarvest(original,new java.util.ArrayList<>(),java.util.Collections.emptyList(),m->false)==null);
@@ -111,6 +174,7 @@ public final class FarmObjectsTest {
         FarmObjects.Match soil=orchardBefore.get("empty soil");
         FarmObjects.Match alreadyBare=new FarmObjects.Match("wheat",soil.cx()-12,soil.cy()-20,24,23,0);
         check(!FarmObjects.harvestReady(orchardBefore,alreadyBare));
-        System.out.println("Farm object and fruit occlusion checks passed");
+        consecutiveHarvests();
+        System.out.println("Farm objects, current-frame readiness, harvest outcome and fruit occlusion checks passed");
     }
 }

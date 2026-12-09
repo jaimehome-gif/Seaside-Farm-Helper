@@ -20,4 +20,6 @@
 - tests/*.java + tests/dashboard.test.cjs: regression suites.
 
 ## Build/test
-Java 17, Gradle 8.9, SDK 35. Run `node tests/dashboard.test.cjs`. Native tests are plain Java; use exact javac/java commands in .github/workflows/build.yml. Run `gradle :app:assembleDebug` with Android SDK 35 installed. GitHub Actions verifies APK signature and absence of INTERNET permission. Build artifacts are ZIPs containing APK; avoid reporting download readiness until success and nonexpired artifact confirmed.
+Java 17, Gradle 8.9, SDK 35. Run `node tests/dashboard.test.cjs`. Native tests are plain Java; use exact javac/java commands in .github/workflows/build.yml. Run the backup and signing regression suites too. Local development may use `gradle :app:assembleDebug`; its debug key is not a release identity.
+
+Starting with 3.45, public CI runs `:app:assembleRelease` and uploads an explicitly unsigned staging APK after package/version, permission and nondebuggable checks. This staging file is not installable. Read `RELEASE_SIGNING.md`: download the exact successful CI artifact and sign it with `scripts/release_apk.py sign` using the retained private signing identity outside the repository. The certificate must match `release-signing.json`; never generate or substitute another release key. Verify the final signed APK before sharing it. Inspect CI conclusion and artifact ID before reporting a completed release. Old CI debug APKs used different certificates and cannot update to this identity in place.

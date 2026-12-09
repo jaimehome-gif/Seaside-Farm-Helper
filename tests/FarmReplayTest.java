@@ -30,6 +30,11 @@ public final class FarmReplayTest {
             if(m==null||!FarmObjects.harvestReady(farm,m)||FarmObjects.harvestChanged(farm,farm,m)
                     ||FarmObjects.harvestChanged(farm,shifted,m)||FarmObjects.harvestChanged(farm,coast,m))
                 throw new AssertionError(name);
+            if(FarmObjects.harvestOutcome(farm,farm,m)!=FarmObjects.HarvestOutcome.CROP_UNCHANGED||
+                    FarmObjects.harvestOutcome(farm,shifted,m)!=FarmObjects.HarvestOutcome.SCENE_CHANGED||
+                    FarmObjects.harvestOutcome(farm,coast,m)!=FarmObjects.HarvestOutcome.SCENE_CHANGED)
+                throw new AssertionError("unchanged/shifted/coast outcome: "+name);
+            if(FarmObjects.harvestReady(coast,m))throw new AssertionError("stale crop accepted on coast: "+name);
         }
         if(FarmObjects.nextHarvest(farm,Collections.emptyList())==null
                 ||FarmObjects.nextHarvest(coast,Collections.emptyList())!=null)

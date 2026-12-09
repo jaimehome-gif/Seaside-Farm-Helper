@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.44");
+        title.setText("My Farm Helper 3.45");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
         web.setWebViewClient(new WebViewClient(){
-            @Override public void onPageFinished(WebView view,String url){refreshFamily();}
+            @Override public void onPageFinished(WebView view,String url){backupPageReady=true;if(!backupBusy&&!recoverInterruptedRestore())refreshFamily();}
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request){
                 return !request.getUrl().toString().startsWith("file:///android_asset/helper.html");
             }
@@ -215,10 +215,11 @@ public class MainActivity extends Activity {
             refreshFamily();startActivity(game);
           }).show();
     }
-    private String pendingBackup;
-    private static final String[] BACKUP_KEYS={"seaside-helper-v1","seaside-resource-plans-v1","seaside-official-bonus-guide-v1","seaside-extra-checks-v1","seaside-daily-v3","seaside-cloud-unlocks-v1","seaside-rates-v1","seaside-game-file-checks-v1","seaside-blueprints-v1","seaside-chain-v1","seaside-claim-board-v1","seaside-cycle-plans-v1","seaside-missions-v1","seaside-money-v1"};
-    private static final String[] PROFILE_PREFIX={"","Island_","Cloud_"};
-    private static final int MAX_BACKUP=2*1024*1024;
+    private boolean backupBusy,backupPageReady;
+    private int backupGeneration;
+    private final android.os.Handler backupWatchdog=new android.os.Handler(android.os.Looper.getMainLooper());
+    private android.app.AlertDialog backupProgress;
+    private static final int MAX_BACKUP=FarmBackup.MAX_BYTES;
     private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     private boolean tapServiceEnabled(){
         android.view.accessibility.AccessibilityManager m=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
@@ -258,92 +259,220 @@ public class MainActivity extends Activity {
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(24,12,24,12);
         TextView caption=new TextView(this);
         String time=java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(p.getLong("plotAt",0)));
-        caption.setText(p.getString("plotName","Crop")+" · "+time+"\nBefore tap (left)     After tap (right)\n"+
-            (p.getBoolean("plotChanged",false)?"The plot changed. Check your inventory.":"A harvest change was not confirmed."));
+        String version=p.getString("plotVersion",""),outcome=p.getString("plotOutcome","");
+        caption.setText(p.getString("plotName","Crop")+" · "+time+(version.isEmpty()?"":" · App "+version)+"\nBefore tap (left)     After tap (right)\n"+
+            (outcome.isEmpty()?(p.getBoolean("plotChanged",false)?"The plot changed. Check your inventory.":"A harvest change was not confirmed."):outcome+"\nCheck your inventory to confirm actual progress."));
         body.addView(caption);
         ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);body.addView(image,new LinearLayout.LayoutParams(-1,(int)(140*getResources().getDisplayMetrics().density)));
         android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this).setTitle("Last comparable harvest").setView(body)
             .setPositiveButton("Done",null);
         if(FamilyAccess.advanced())dialog.setNeutralButton("Clear pictures",(dlg,which)->{
-            if(FamilyAccess.advanced())p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").apply();
+            if(FamilyAccess.advanced())p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").remove("plotOutcome").remove("plotVersion").apply();
         });
         android.app.AlertDialog shown=dialog.show();
         shown.setOnDismissListener(dlg->{image.setImageDrawable(null);bitmap.recycle();});
     }
-    private void exportBackup(){
-        if(web==null)return;
-        org.json.JSONArray keys=new org.json.JSONArray(java.util.Arrays.asList(BACKUP_KEYS));
-        web.evaluateJavascript("(function(){var o={};"+keys.toString()+".forEach(function(k){var v=localStorage.getItem(k);if(v!==null)o[k]=v;});return JSON.stringify(o);})()",value->{
+    private void beginBackupWork(String message){
+        backupBusy=true;final int token=++backupGeneration;
+        backupProgress=new android.app.AlertDialog.Builder(this).setTitle("Helper backup").setMessage(message).setCancelable(false).show();
+        backupWatchdog.postDelayed(()->{
+            if(token!=backupGeneration||!backupBusy)return;endBackupWork();
+            note(journalPrefs().contains("rollback")?"Restore did not finish. Keep tap controls disabled and reopen the helper for recovery.":"Backup preparation timed out. No helper data was changed.");
+        },25000);
+    }
+    private void endBackupWork(){endBackupWork(true);}
+    private void endBackupWork(boolean resumePlanner){
+        backupBusy=false;backupGeneration++;backupWatchdog.removeCallbacksAndMessages(null);if(backupProgress!=null){backupProgress.dismiss();backupProgress=null;}
+        // A page with the old in-memory plans must stay paused until reload or successful recovery.
+        if(resumePlanner&&!journalPrefs().contains("rollback")&&backupActivityReady()){
+            try{web.evaluateJavascript("window.farmBackupPaused=false;",null);}catch(RuntimeException ignored){}
+        }
+    }
+    private boolean backupActivityReady(){return !isFinishing()&&!isDestroyed()&&web!=null;}
+    private void readPlanner(java.util.function.Consumer<java.util.Map<String,String>> done){
+        final int token=backupGeneration;
+        String keys=FarmBackup.json(java.util.Arrays.asList(FarmBackup.KEYS));
+        try{web.evaluateJavascript("(function(){window.farmBackupPaused=true;var o={};"+keys+".forEach(function(k){var v=localStorage.getItem(k);if(v!==null)o[k]=v;});return JSON.stringify(o);})()",value->{
+            if(!backupActivityReady()||token!=backupGeneration||!backupBusy)return;
+            java.util.Map<String,String> result=null;
             try{
-                Object raw=new org.json.JSONTokener(value).nextValue();if(!(raw instanceof String))throw new IllegalArgumentException();
-                org.json.JSONObject planner=new org.json.JSONObject((String)raw),backup=new org.json.JSONObject(),routines=new org.json.JSONObject(),labels=new org.json.JSONObject();
-                android.content.SharedPreferences prefs=getSharedPreferences("farm-routines-v1",MODE_PRIVATE),names=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
-                for(String prefix:PROFILE_PREFIX)if(prefs.contains(prefix+"points")){
-                    org.json.JSONObject profile=new org.json.JSONObject();
-                    profile.put("points",new org.json.JSONArray(prefs.getString(prefix+"points","[]")));
-                    for(String k:new String[]{"rotation","width","height"})profile.put(k,prefs.getInt(prefix+k,-1));
-                    profile.put("swipe",new org.json.JSONArray(prefs.getString(prefix+"swipe","[]"))).put("swipeDuration",prefs.getLong(prefix+"swipeDuration",450));
-                    routines.put(prefix.isEmpty()?"Seaside":prefix.substring(0,prefix.length()-1),profile);
-                }
-                for(int i:new int[]{8,9})labels.put("slot"+i,names.getString("slot"+i,"Custom "+(i-7)));
-                backup.put("format","seaside-helper-backup-1").put("planner",planner).put("routines",routines).put("labels",labels);
-                pendingBackup=backup.toString();if(pendingBackup.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX_BACKUP){pendingBackup=null;note("Backup is too large");return;}
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"Farm-Helper-backup.json"),43);
-            }catch(Exception e){note("Could not collect helper backup");}
+                java.util.Map<String,Object> raw=FarmBackup.object(FarmBackup.parse(FarmBackup.string(FarmBackup.parse(value),MAX_BACKUP)));
+                result=new java.util.LinkedHashMap<>();
+                for(String key:FarmBackup.KEYS)if(raw.containsKey(key))result.put(key,FarmBackup.string(raw.get(key),MAX_BACKUP));
+            }catch(RuntimeException e){result=null;}
+            done.accept(result);
+        });}catch(RuntimeException e){done.accept(null);}
+    }
+    private java.util.Map<String,Object> makeBackup(java.util.Map<String,String> planner){
+        java.util.Map<String,Object> backup=new java.util.LinkedHashMap<>(),profiles=new java.util.LinkedHashMap<>(),icons=new java.util.LinkedHashMap<>(),labels=new java.util.LinkedHashMap<>();
+        android.content.SharedPreferences routines=getSharedPreferences("farm-routines-v1",MODE_PRIVATE),names=getSharedPreferences("farm-custom-labels",MODE_PRIVATE);
+        for(int i=0;i<FarmBackup.PROFILES.length;i++){
+            String prefix=FarmBackup.PREFIXES[i];if(!routines.contains(prefix+"points"))continue;
+            java.util.Map<String,Object> profile=new java.util.LinkedHashMap<>();
+            java.util.List<Object> points=FarmBackup.array(FarmBackup.parse(routines.getString(prefix+"points","[]")),15);
+            java.util.Map<String,Object> visuals=FarmBackup.object(FarmBackup.parse(routines.getString(prefix+"visuals","{}"))),items=new java.util.LinkedHashMap<>();
+            profile.put("points",points);profile.put("visuals",visuals);
+            for(String key:new String[]{"rotation","width","height"})profile.put(key,routines.getInt(prefix+key,-1));
+            profile.put("swipe",FarmBackup.parse(routines.getString(prefix+"swipe","[]")));profile.put("swipeDuration",routines.getLong(prefix+"swipeDuration",450));
+            profile.put("autoAnchors",FarmBackup.parse(routines.getString(prefix+"autoAnchors","[]")));
+            for(int action:new int[]{0,1,2,3,11}){
+                String name=routines.getString(prefix+"itemName"+action,""),signature=routines.getString(prefix+"itemSignature"+action,"");
+                if(name.isEmpty()||signature.isEmpty()||action>=points.size())continue;
+                // Editing a learned routine invalidates its old item binding in the service too.
+                try{
+                    if(!signature.equals(FarmBackup.signature(action,FarmBackup.array(points.get(action),50),visuals)))continue;
+                    java.util.Map<String,Object> item=new java.util.LinkedHashMap<>();item.put("name",name);item.put("signature",signature);items.put(Integer.toString(action),item);
+                }catch(IllegalArgumentException ignored){}
+            }
+            profile.put("items",items);profiles.put(FarmBackup.PROFILES[i],profile);
+        }
+        for(String kind:new String[]{"HELICOPTER","KITCHEN"})icons.put(kind,FarmBackup.parse(routines.getString("icons-v1-"+kind,"[]")));
+        for(int i=8;i<=9;i++)labels.put("slot"+i,names.getString("slot"+i,"Custom "+(i-7)));
+        backup.put("format",FarmBackup.FORMAT);backup.put("appVersion",installedVersion());backup.put("exportedAt",System.currentTimeMillis());
+        backup.put("planner",planner);backup.put("routines",profiles);backup.put("labels",labels);backup.put("icons",icons);
+        return backup;
+    }
+    private java.io.File preparedBackup(){return new java.io.File(getCacheDir(),"prepared-farm-backup.json");}
+    private FarmBackup.Data verifiedBackup(String json){return FarmBackup.read(json,Math.max(1,Math.round(85*getResources().getDisplayMetrics().density)));}
+    private void exportBackup(){
+        if(!FamilyAccess.advanced()||web==null||backupBusy)return;
+        if(journalPrefs().contains("rollback")){note("Finish recovery of the interrupted restore before exporting.");return;}
+        beginBackupWork("Preparing plans, saved spots and learned views…");
+        readPlanner(planner->{
+            if(planner==null){endBackupWork();note("Could not read planner data. No backup was created.");return;}
+            try{
+                if(!FamilyAccess.advanced())throw new IllegalStateException("Settings locked");
+                String json=FarmBackup.json(makeBackup(planner));verifiedBackup(json);
+                android.util.AtomicFile target=new android.util.AtomicFile(preparedBackup());java.io.FileOutputStream out=null;
+                try{out=target.startWrite();out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));target.finishWrite(out);}
+                catch(Exception e){if(out!=null)target.failWrite(out);throw e;}
+                endBackupWork();
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"Farm-Helper-complete-backup.json"),43);
+            }catch(Exception e){endBackupWork();note("Could not prepare a complete backup. Check saved data and try again; existing helper data is unchanged.");}
         });
     }
     private void chooseRestore(){
+        if(!FamilyAccess.advanced()||backupBusy)return;
+        if(journalPrefs().contains("rollback")){recoverInterruptedRestore();return;}
         if(tapServiceEnabled()){note("Disable the Farm Helper accessibility service before restoring. Re-enable it afterwards.");return;}
-        new android.app.AlertDialog.Builder(this).setTitle("Restore helper backup").setMessage("Restore replaces saved helper plans, routine locations and custom names. Visual samples are cleared for safety, and notifications are not restored. Only use your own trusted backup. It does not restore your Family Farm account.").setNegativeButton("Cancel",null).setPositiveButton("Choose backup",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"),44)).show();
+        new android.app.AlertDialog.Builder(this).setTitle("Restore helper backup")
+            .setMessage("Replace helper plans, saved spots, learned views, farm landmarks, item labels and product pictures from your own backup. Review the restored farm layout before running it. Remembered farming consent is cleared; PINs, approvals and reminders are not imported. Older backups contain no learned views. This does not change your Family Farm account.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Choose backup",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"),44)).show();
     }
     private String readBackup(android.net.Uri uri)throws Exception{
-        try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
-            if(in==null)throw new java.io.IOException();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>MAX_BACKUP)throw new java.io.IOException("Too large");out.write(buf,0,n);}return out.toString("UTF-8");
+        try(java.io.InputStream in=getContentResolver().openInputStream(uri)){return readBackup(in);}
+    }
+    private String readBackup(java.io.InputStream in)throws Exception{
+        if(in==null)throw new java.io.IOException("No input");
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
+        while((n=in.read(buf))!=-1){if(out.size()+n>MAX_BACKUP)throw new java.io.IOException("Too large");out.write(buf,0,n);}
+        return java.nio.charset.StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString();
+    }
+    private android.content.SharedPreferences journalPrefs(){return getSharedPreferences("farm-restore-transaction",MODE_PRIVATE);}
+    private java.util.Map<String,Object> preferenceSnapshot(String name){
+        java.util.Map<String,Object> result=new java.util.LinkedHashMap<>();
+        for(java.util.Map.Entry<String,?> entry:getSharedPreferences(name,MODE_PRIVATE).getAll().entrySet()){
+            Object v=entry.getValue();String type=v instanceof String?"string":v instanceof Integer?"int":v instanceof Long?"long":v instanceof Float?"float":v instanceof Boolean?"boolean":v instanceof java.util.Set?"set":null;
+            if(type==null)throw new IllegalArgumentException("Unsupported stored preference");
+            result.put(entry.getKey(),java.util.Arrays.asList(type,v instanceof java.util.Set?new java.util.ArrayList<>((java.util.Set<?>)v):v));
         }
+        return result;
+    }
+    private java.util.Map<String,Object> decodeSnapshot(Object raw){
+        java.util.Map<String,Object> result=new java.util.LinkedHashMap<>();
+        for(java.util.Map.Entry<String,Object> entry:FarmBackup.object(raw).entrySet()){
+            java.util.List<Object> pair=FarmBackup.array(entry.getValue(),2);if(pair.size()!=2)throw new IllegalArgumentException();
+            String type=FarmBackup.string(pair.get(0),10);Object value=pair.get(1);
+            switch(type){
+                case "string":value=FarmBackup.string(value,MAX_BACKUP);break;
+                case "int":if(!(value instanceof Number)||((Number)value).doubleValue()!=((Number)value).intValue())throw new IllegalArgumentException();value=((Number)value).intValue();break;
+                case "long":if(!(value instanceof Number)||((Number)value).doubleValue()!=((Number)value).longValue())throw new IllegalArgumentException();value=((Number)value).longValue();break;
+                case "float":if(!(value instanceof Number)||!Float.isFinite(((Number)value).floatValue()))throw new IllegalArgumentException();value=((Number)value).floatValue();break;
+                case "boolean":if(!(value instanceof Boolean))throw new IllegalArgumentException();break;
+                case "set":java.util.Set<String> values=new java.util.HashSet<>();for(Object item:FarmBackup.array(value,1000))values.add(FarmBackup.string(item,20000));value=values;break;
+                default:throw new IllegalArgumentException("Invalid preference snapshot");
+            }
+            result.put(entry.getKey(),value);
+        }
+        return result;
+    }
+    @SuppressWarnings("unchecked")
+    private boolean replacePreferences(String name,java.util.Map<String,Object> values){
+        try{
+            android.content.SharedPreferences.Editor edit=getSharedPreferences(name,MODE_PRIVATE).edit().clear();
+            for(java.util.Map.Entry<String,Object> entry:values.entrySet()){
+                String key=entry.getKey();Object v=entry.getValue();
+                if(v instanceof String)edit.putString(key,(String)v);else if(v instanceof Integer)edit.putInt(key,(Integer)v);
+                else if(v instanceof Long)edit.putLong(key,(Long)v);else if(v instanceof Float)edit.putFloat(key,(Float)v);
+                else if(v instanceof Boolean)edit.putBoolean(key,(Boolean)v);else if(v instanceof java.util.Set)edit.putStringSet(key,(java.util.Set<String>)v);
+                else throw new IllegalArgumentException("Invalid preference value");
+            }
+            return edit.commit();
+        }catch(RuntimeException e){return false;}
+    }
+    private boolean clearRestoredConsent(){
+        FamilyAccess.lock();
+        return getSharedPreferences("family-access-v1",MODE_PRIVATE).edit().remove("quickFarmSignature").remove("quickFarmProfile").commit();
+    }
+    private void writePlanner(java.util.Map<String,String> values,java.util.function.Consumer<Boolean> done){
+        final int token=backupGeneration;
+        String script="(function(){window.farmBackupPaused=true;var keys="+FarmBackup.json(java.util.Arrays.asList(FarmBackup.KEYS))+",data=JSON.parse("+FarmBackup.json(FarmBackup.json(values))+"),old={};try{keys.forEach(function(k){old[k]=localStorage.getItem(k);});keys.forEach(function(k){if(Object.prototype.hasOwnProperty.call(data,k))localStorage.setItem(k,data[k]);else localStorage.removeItem(k);});if(!keys.every(function(k){return localStorage.getItem(k)===(Object.prototype.hasOwnProperty.call(data,k)?data[k]:null);}))throw Error();return true;}catch(e){keys.forEach(function(k){try{if(!Object.prototype.hasOwnProperty.call(old,k))return;if(old[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[k]);}catch(ignore){}});return false;}})()";
+        try{web.evaluateJavascript(script,result->{if(backupActivityReady()&&token==backupGeneration&&backupBusy)done.accept("true".equals(result));});}
+        catch(RuntimeException e){done.accept(false);}
     }
     private void restoreBackup(android.net.Uri uri){
-        if(tapServiceEnabled()){note("Disable tap controls before restoring");return;}
+        if(!FamilyAccess.advanced()||backupBusy||tapServiceEnabled()){note("Unlock Settings and disable tap controls before restoring.");return;}
+        final FarmBackup.Data incoming;
+        try{incoming=verifiedBackup(readBackup(uri));}catch(Exception e){note("Invalid or oversized backup. No data was changed.");return;}
+        beginBackupWork("Checking the backup and saving a recovery copy…");
+        readPlanner(oldPlanner->{
+            if(oldPlanner==null||!FamilyAccess.advanced()||tapServiceEnabled()){endBackupWork();note("Restore cancelled before changes. Keep tap controls disabled and try again.");return;}
+            final java.util.Map<String,Object> journal=new java.util.LinkedHashMap<>();
+            try{
+                journal.put("routines",preferenceSnapshot("farm-routines-v1"));journal.put("labels",preferenceSnapshot("farm-custom-labels"));journal.put("planner",oldPlanner);
+                String encoded=FarmBackup.json(journal);FarmBackup.parse(encoded);
+                if(!journalPrefs().edit().putString("rollback",encoded).commit())throw new IllegalStateException("Recovery copy not saved");
+            }catch(RuntimeException e){endBackupWork();note("Could not save a recovery copy. Restore was not started.");return;}
+            if(!clearRestoredConsent()){rollbackRestore(journal,"Could not clear remembered farming consent.");return;}
+            boolean routines=replacePreferences("farm-routines-v1",incoming.routines),labels=replacePreferences("farm-custom-labels",incoming.labels);
+            if(!routines||!labels){rollbackRestore(journal,"Could not save restored routines.");return;}
+            writePlanner(incoming.planner,ok->{
+                if(!ok||!journalPrefs().edit().clear().commit()){rollbackRestore(journal,"Could not finish the planner restore.");return;}
+                endBackupWork(false);refreshFamily();backupPageReady=false;web.reload();
+                note(incoming.legacy?"Older backup restored. It contains no learned views; learn them again before saved routines can run. Remembered farming consent is off.":"Complete helper backup restored. Review saved views before running; remembered farming consent is off. Re-enable tap controls when ready.");
+            });
+        });
+    }
+    private boolean recoverInterruptedRestore(){
+        if(backupBusy||!backupPageReady||web==null)return false;
+        android.content.SharedPreferences journal=journalPrefs();if(!journal.contains("rollback"))return false;
+        if(tapServiceEnabled()){note("An interrupted restore needs recovery. Disable tap controls, then reopen the helper.");return true;}
         try{
-            org.json.JSONObject b=new org.json.JSONObject(readBackup(uri));
-            if(!"seaside-helper-backup-1".equals(b.optString("format")))throw new IllegalArgumentException();
-            org.json.JSONObject planner=b.getJSONObject("planner"),routines=b.getJSONObject("routines"),labels=b.getJSONObject("labels"),checked=new org.json.JSONObject();
-            for(String key:BACKUP_KEYS)if(planner.has(key)){
-                String data=planner.getString(key);Object parsed=new org.json.JSONTokener(data).nextValue();
-                if(!(parsed instanceof org.json.JSONObject)&&!(parsed instanceof org.json.JSONArray))throw new IllegalArgumentException();
-                if(key.equals("seaside-helper-v1")){
-                    if(!(parsed instanceof org.json.JSONObject))throw new IllegalArgumentException();
-                    for(String field:new String[]{"timers","profits","stock","tasks"})((org.json.JSONObject)parsed).getJSONArray(field);
-                }
-                checked.put(key,data);
-            }
-            android.content.SharedPreferences.Editor edit=getSharedPreferences("farm-routines-v1",MODE_PRIVATE).edit().clear();
-            for(String prefix:PROFILE_PREFIX){
-                String profile=prefix.isEmpty()?"Seaside":prefix.substring(0,prefix.length()-1);
-                if(!routines.has(profile))continue;
-                org.json.JSONObject p=routines.getJSONObject(profile);int rotation=p.getInt("rotation"),width=p.getInt("width"),height=p.getInt("height");org.json.JSONArray outer=p.getJSONArray("points");
-                if(outer.length()>15)throw new IllegalArgumentException();
-                boolean empty=true;
-                for(int i=0;i<outer.length();i++){org.json.JSONArray a=outer.getJSONArray(i);if(a.length()>50)throw new IllegalArgumentException();
-                    for(int j=0;j<a.length();j++){empty=false;org.json.JSONArray pt=a.getJSONArray(j);if(pt.length()!=2)throw new IllegalArgumentException();double x=pt.getDouble(0),y=pt.getDouble(1);if(!Double.isFinite(x)||!Double.isFinite(y)||x<0||y<0||x>=width||y>=height)throw new IllegalArgumentException();}
-                }
-                org.json.JSONArray swipe=p.optJSONArray("swipe");if(swipe==null)swipe=new org.json.JSONArray();
-                if(swipe.length()>80||swipe.length()==1)throw new IllegalArgumentException();
-                long duration=p.optLong("swipeDuration",450);if(duration<200||duration>2000)throw new IllegalArgumentException();
-                for(int j=0;j<swipe.length();j++){empty=false;org.json.JSONArray pt=swipe.getJSONArray(j);if(pt.length()!=2)throw new IllegalArgumentException();double x=pt.getDouble(0),y=pt.getDouble(1);if(!Double.isFinite(x)||!Double.isFinite(y)||x<0||y<0||x>=width||y>=height)throw new IllegalArgumentException();}
-                if(empty)continue;
-                if(rotation<0||rotation>3||width<1||height<1||width>10000||height>10000)throw new IllegalArgumentException();
-                edit.putString(prefix+"points",outer.toString()).putInt(prefix+"rotation",rotation).putInt(prefix+"width",width).putInt(prefix+"height",height).putString(prefix+"swipe",swipe.toString()).putLong(prefix+"swipeDuration",duration);
-            }
-            android.content.SharedPreferences.Editor names=getSharedPreferences("farm-custom-labels",MODE_PRIVATE).edit().clear();
-            for(int i:new int[]{8,9}){String v=labels.optString("slot"+i,"Custom "+(i-7));if(v.length()>18)throw new IllegalArgumentException();names.putString("slot"+i,v);}
-            if(web==null)throw new IllegalStateException();
-            String script="(function(){try{var data=JSON.parse("+org.json.JSONObject.quote(checked.toString())+");var keys="+new org.json.JSONArray(java.util.Arrays.asList(BACKUP_KEYS)).toString()+";var old={};keys.forEach(function(k){old[k]=localStorage.getItem(k);});try{keys.forEach(function(k){if(Object.prototype.hasOwnProperty.call(data,k))localStorage.setItem(k,data[k]);else localStorage.removeItem(k);});return true;}catch(e){keys.forEach(function(k){if(old[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[k]);});return false;}}catch(e){return false;}})()";
-            web.evaluateJavascript(script,result->{if(!"true".equals(result)){note("Planner restore failed; routine backup not applied.");return;}edit.apply();names.apply();web.reload();note("Helper backup restored. Re-enable tap controls and learn views again.");});
-        }catch(Exception e){note("Invalid or oversized backup; no restore applied.");}
+            java.util.Map<String,Object> saved=FarmBackup.object(FarmBackup.parse(journal.getString("rollback","")));
+            // Decode both native snapshots before changing either store.
+            decodeSnapshot(saved.get("routines"));decodeSnapshot(saved.get("labels"));FarmBackup.object(saved.get("planner"));
+            beginBackupWork("Recovering data from an interrupted restore…");rollbackRestore(saved,"The previous restore was interrupted.");
+        }catch(RuntimeException e){note("Interrupted-restore recovery could not be read. Keep tap controls disabled; your saved data has not been changed by this recovery.");}
+        return true;
+    }
+    private void rollbackRestore(java.util.Map<String,Object> journal,String reason){
+        try{
+            java.util.Map<String,Object> routines=decodeSnapshot(journal.get("routines")),labels=decodeSnapshot(journal.get("labels"));
+            java.util.Map<String,String> planner=new java.util.LinkedHashMap<>();java.util.Map<String,Object> rawPlanner=FarmBackup.object(journal.get("planner"));
+            for(String key:FarmBackup.KEYS)if(rawPlanner.containsKey(key))planner.put(key,FarmBackup.string(rawPlanner.get(key),MAX_BACKUP));
+            boolean consent=clearRestoredConsent(),r=replacePreferences("farm-routines-v1",routines),l=replacePreferences("farm-custom-labels",labels);
+            writePlanner(planner,ok->{
+                boolean complete=consent&&r&&l&&ok&&journalPrefs().edit().clear().commit();
+                endBackupWork(false);refreshFamily();
+                if(complete){backupPageReady=false;web.reload();note(reason+" Previous data was restored; remembered farming consent remains off.");}
+                else note("Restore is incomplete. Keep tap controls disabled and reopen the helper to retry recovery.");
+            });
+        }catch(RuntimeException e){endBackupWork();note("Restore recovery is incomplete. Keep tap controls disabled and reopen the helper.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.14 — updates").setMessage("Open the official project build page in your browser. Download the latest successful build artifact, extract the ZIP and install the APK. Export a helper backup first. Debug signatures can differ between builds; do not uninstall your existing helper until your backup is saved.").setNegativeButton("Close",null).setPositiveButton("Open builds",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.45 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
@@ -382,9 +511,18 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
         if(code==43){
-            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pendingBackup!=null){
-                try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(pendingBackup.getBytes(java.nio.charset.StandardCharsets.UTF_8));note("Helper backup saved.");}catch(Exception e){note("Backup could not be saved.");}
-            }pendingBackup=null;return;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+                boolean written=false;
+                try{
+                    String prepared;
+                    try(java.io.InputStream in=new android.util.AtomicFile(preparedBackup()).openRead()){prepared=readBackup(in);}
+                    verifiedBackup(prepared);
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(prepared.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+                    written=true;
+                    String verified=readBackup(data.getData());if(!prepared.equals(verified))throw new java.io.IOException("Saved backup differs");verifiedBackup(verified);
+                    new android.util.AtomicFile(preparedBackup()).delete();note("Complete helper backup saved and checked. Keep this file before replacing the helper.");
+                }catch(Exception e){note(written?"Backup was written but could not be verified. Keep the existing helper and save again to another location.":"Backup could not be saved. Keep the existing helper and try again.");}
+            }else new android.util.AtomicFile(preparedBackup()).delete();return;
         }
         if(code==44){if(!FamilyAccess.advanced()){note("Unlock Settings to restore.");return;}if(result==RESULT_OK&&data!=null&&data.getData()!=null)restoreBackup(data.getData());return;}
         if(code!=42||result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -410,6 +548,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();refreshFamily();
+        if(backupPageReady&&!backupBusy)recoverInterruptedRestore();
         if(permissionStatus==null)return;
         android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
         boolean enabled=false;
@@ -421,5 +560,5 @@ public class MainActivity extends Activity {
         permissionStatus.setTextColor(enabled?Color.rgb(22,105,55):Color.rgb(135,70,20));
         settingsButton.setText(enabled?"Manage tap permission":"Enable tap controls");
     }
-    @Override protected void onDestroy(){ familyClock.removeCallbacksAndMessages(null);if(web!=null){web.destroy();web=null;} super.onDestroy(); }
+    @Override protected void onDestroy(){ familyClock.removeCallbacksAndMessages(null);endBackupWork(false);if(web!=null){web.destroy();web=null;} super.onDestroy(); }
 }

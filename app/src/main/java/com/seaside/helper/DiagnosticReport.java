@@ -34,6 +34,12 @@ final class DiagnosticReport {
         report.append("\nRecorded app: ").append(text(data, "traceVersion", 100, "not recorded"));
         report.append('\n').append(text(data, "trace", 8192, "No farm-session stages recorded yet."));
 
+        report.append("\n\nLast comparable crop images\nRecorded: ").append(time(data.get("plotAt"), zone));
+        report.append("\nRecorded app: ").append(text(data, "plotVersion", 100, "not recorded"));
+        report.append("\nCrop: ").append(text(data, "plotName", 100, "not recorded"));
+        report.append('\n').append(text(data, "plotOutcome", 1024,
+            "No detailed crop comparison recorded. Check Last harvest if available."));
+
         report.append("\n\nThese sections may come from different attempts; compare their times. ");
         report.append("Screen recognition and a completed Android gesture do not confirm a harvest. ");
         report.append("Check the game's inventory to confirm actual progress.");

@@ -96,7 +96,7 @@ final class FarmObjects {
     static Match nextWheat(Result scene,List<Match> attempted){
         if(scene==null||!scene.farm())return null;
         for(Match m:scene.wheatPlots){
-            if(m.error>=192*6||stableAnchors(scene,scene,m)<2)continue;
+            if(!harvestReady(scene,m)||stableAnchors(scene,scene,m)<2)continue;
             // Reject a different candidate at a plot already attempted in this session.
             boolean used=false;
             for(Match old:attempted)if(Math.abs(old.cx()-m.cx())<=12&&Math.abs(old.cy()-m.cy())<=12){used=true;break;}
@@ -176,15 +176,41 @@ final class FarmObjects {
         int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
         return g>65&&g*10>r*11&&g*10>b*13;
     }
+    private static boolean hasImage(Result scene){
+        return scene!=null&&scene.width>0&&scene.height>0&&scene.pixels!=null&&
+                (long)scene.width*scene.height==scene.pixels.length;
+    }
+    private static boolean validBox(Result scene,Match m){
+        return hasImage(scene)&&m!=null&&m.w>=8&&m.h>=8&&m.w<=64&&m.h<=64&&
+                m.x>=0&&m.y>=0&&m.x<=scene.width-m.w&&m.y<=scene.height-m.h;
+    }
+    private static boolean currentCropMatches(Result scene,Match m){
+        if(!validBox(scene,m)||scene.red==null||m.error<0)return false;
+        for(Template t:T)if(t.name.equals(m.name)){
+            int error=0,s=scene.width+1;
+            for(int k=0;k<64;k++){
+                int i=k%8,j=k/8,x0=m.x+i*m.w/8,x1=m.x+(i+1)*m.w/8;
+                int y0=m.y+j*m.h/8,y1=m.y+(j+1)*m.h/8,area=(x1-x0)*(y1-y0),v=t.p[k];
+                error+=Math.abs(sum(scene.red,s,x0,y0,x1,y1)/area-((v>>16)&255))+
+                        Math.abs(sum(scene.green,s,x0,y0,x1,y1)/area-((v>>8)&255))+
+                        Math.abs(sum(scene.blue,s,x0,y0,x1,y1)/area-(v&255));
+                if(error>=192*6)return false;
+            }
+            return true;
+        }
+        return false;
+    }
     private static int fruitCount(Result scene,Match m){
-        if(scene==null||scene.pixels==null||m==null||m.x<0||m.y<0||m.x+m.w>scene.width||m.y+m.h>scene.height)return -1;
+        if(!validBox(scene,m))return -1;
         int n=0;
         for(int y=m.y;y<m.y+m.h;y++)for(int x=m.x;x<m.x+m.w;x++)if(fruitPixel(m.name,scene.pixels[y*scene.width+x]))n++;
         return n;
     }
     static boolean appleReady(Result scene,Match m){return m!=null&&m.name.equals("apple tree")&&harvestReady(scene,m);}
     static boolean harvestReady(Result scene,Match m){
-        if(scene==null||m==null||!harvestType(m.name)||m.error>=192*6)return false;
+        // A Match can come from an older frame. Its cached score cannot establish
+        // readiness in this frame, particularly when neither wheat nor soil remains.
+        if(m==null||!harvestType(m.name)||m.error>=192*6||!currentCropMatches(scene,m))return false;
         if(m.name.equals("wheat")){
             // This plot cannot later prove a new soil transition if soil already matches.
             return scene.nearby("empty soil",m.cx(),m.y+m.h-3,7,192*8)==null;
@@ -225,11 +251,31 @@ final class FarmObjects {
         }
         return pair;
     }
+    enum HarvestOutcome {
+        NO_FRAME(false,"No comparable farm images are available."),
+        NOT_READY(false,"The original crop was not verified ready in the before image."),
+        SCENE_CHANGED(false,"Farm size or stationary landmarks no longer match."),
+        SOIL_APPEARED(true,"New bare soil matches at the tapped crop; inventory is not checked."),
+        FRUIT_REDUCED(true,"Fruit reduced while the surrounding canopy stayed stable; inventory is not checked."),
+        CROP_UNCHANGED(false,"The ready crop reference still matches at the tapped position."),
+        UNKNOWN(false,"The tapped area does not match a known harvested state.");
+        final boolean changed;final String message;
+        HarvestOutcome(boolean changed,String message){this.changed=changed;this.message=message;}
+    }
+    // Describes only the states supported by the existing references. In particular,
+    // unknown pixels cannot establish growing, planted, or a successful inventory change.
+    static HarvestOutcome harvestOutcome(Result before,Result after,Match target){
+        if(!hasImage(before)||!hasImage(after))return HarvestOutcome.NO_FRAME;
+        if(!harvestReady(before,target))return HarvestOutcome.NOT_READY;
+        if(stableAnchors(before,after,target)<2)return HarvestOutcome.SCENE_CHANGED;
+        if((target.name.equals("wheat")||target.name.equals("grapes"))&&changedToSoil(before,after,target))
+            return HarvestOutcome.SOIL_APPEARED;
+        if(!target.name.equals("wheat")&&fruitCollected(before,after,target))return HarvestOutcome.FRUIT_REDUCED;
+        Match remains=after.nearby(target.name,target.cx(),target.cy(),3,192*6);
+        return target.same(remains)&&harvestReady(after,remains)?HarvestOutcome.CROP_UNCHANGED:HarvestOutcome.UNKNOWN;
+    }
     static boolean harvestChanged(Result before,Result after,Match target){
-        if(target==null||!harvestReady(before,target))return false;
-        if(target.name.equals("wheat"))return changedToSoil(before,after,target);
-        if(target.name.equals("grapes")&&changedToSoil(before,after,target))return true;
-        return fruitCollected(before,after,target);
+        return harvestOutcome(before,after,target).changed;
     }
     static int stableAnchors(Result before,Result after,Match target){
         if(before==null||after==null||target==null||before.width!=after.width||before.height!=after.height)return 0;
@@ -258,7 +304,7 @@ final class FarmObjects {
     }
     // Visual evidence only, not confirmation of server-side inventory or reward.
     static boolean changedToSoil(Result before,Result after,Match target){
-        if(stableAnchors(before,after,target)<2)return false;
+        if(!harvestReady(before,target)||stableAnchors(before,after,target)<2)return false;
         if(!target.name.equals("wheat")&&!target.name.equals("grapes"))return false;
         if(after.nearby(target.name,target.cx(),target.cy(),7,192*12)!=null)return false;
         int soilY=target.y+target.h-3;
