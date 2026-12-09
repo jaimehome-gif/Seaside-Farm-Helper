@@ -1,0 +1,103 @@
+name: Build verified unsigned APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Use runner Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$ANDROID_HOME"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
+          fi
+          test -x "$manager"
+          "$manager" --install 'platforms;android-35' 'build-tools;35.0.0'
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Check dashboard JavaScript and required IDs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('app/src/main/assets/helper.html').read_text()
+          ids=re.findall(r'\bid="([^"]+)"',s)
+          assert len(ids)==len(set(ids))
+          assert all(x in ids for x in re.findall(r'\$\(\x27([^\x27]+)\x27\)',s))
+          assert all(x in ids for x in re.findall(r'href="#([^"]+)"',s))
+          Path('/tmp/helper.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])
+          PY
+          node --check /tmp/helper.js
+      - name: Run dashboard regression tests
+        run: node tests/dashboard.test.cjs
+      - name: Run native mission parser tests
+        run: |
+          mkdir -p /tmp/mission-tests
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java app/src/main/java/com/seaside/helper/FirstLook.java tests/FirstLookTest.java app/src/main/java/com/seaside/helper/ReadyAction.java tests/ReadyActionTest.java app/src/main/java/com/seaside/helper/FarmNext.java tests/FarmNextTest.java app/src/main/java/com/seaside/helper/AutonomousJob.java tests/AutonomousJobTest.java app/src/main/java/com/seaside/helper/FreeResources.java tests/FreeResourcesTest.java app/src/main/java/com/seaside/helper/ScreenReadReport.java tests/ScreenReadReportTest.java app/src/main/java/com/seaside/helper/VisualFarm.java tests/VisualFarmTest.java app/src/main/java/com/seaside/helper/FarmObjects.java tests/FarmObjectsTest.java tests/FarmReplayTest.java
+          java -cp /tmp/mission-tests com.seaside.helper.MissionGoalTest
+          java -cp /tmp/mission-tests com.seaside.helper.MissionRowsTest
+          java -cp /tmp/mission-tests com.seaside.helper.ScreenContextTest
+          java -cp /tmp/mission-tests com.seaside.helper.ProductIconsTest
+          java -cp /tmp/mission-tests com.seaside.helper.RewardReaderTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmQueueTest
+          java -cp /tmp/mission-tests com.seaside.helper.FirstLookTest
+          java -cp /tmp/mission-tests com.seaside.helper.ReadyActionTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmNextTest
+          java -cp /tmp/mission-tests com.seaside.helper.AutonomousJobTest
+          java -cp /tmp/mission-tests com.seaside.helper.FreeResourcesTest
+          java -cp /tmp/mission-tests com.seaside.helper.ScreenReadReportTest
+          java -cp /tmp/mission-tests com.seaside.helper.VisualFarmTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmObjectsTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmReplayTest
+      - name: Test read and gesture lifecycle, trained sessions, overlays and reports
+        run: |
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/ScreenReadCycle.java app/src/main/java/com/seaside/helper/ActionCycle.java app/src/main/java/com/seaside/helper/TrainedFarmSession.java app/src/main/java/com/seaside/helper/FarmOverlay.java app/src/main/java/com/seaside/helper/DiagnosticReport.java tests/ScreenReadCycleTest.java tests/ActionCycleTest.java tests/TrainedFarmSessionTest.java tests/FarmOverlayTest.java tests/DiagnosticReportTest.java
+          java -cp /tmp/mission-tests com.seaside.helper.ScreenReadCycleTest
+          java -cp /tmp/mission-tests com.seaside.helper.ActionCycleTest
+          java -cp /tmp/mission-tests com.seaside.helper.TrainedFarmSessionTest
+          java -cp /tmp/mission-tests com.seaside.helper.FarmOverlayTest
+          java -cp /tmp/mission-tests com.seaside.helper.DiagnosticReportTest
+      - name: Test local evidence records and export validation
+        run: |
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/EvidenceBundle.java app/src/main/java/com/seaside/helper/EvidenceRecord.java tests/EvidenceBundleTest.java tests/EvidenceRecordTest.java
+          java -cp /tmp/mission-tests com.seaside.helper.EvidenceBundleTest
+          java -cp /tmp/mission-tests com.seaside.helper.EvidenceRecordTest
+      - name: Test backup validation and signing safeguards
+        run: |
+          javac -cp /tmp/mission-tests -d /tmp/mission-tests app/src/main/java/com/seaside/helper/FarmBackup.java tests/FarmBackupTest.java
+          java -cp /tmp/mission-tests com.seaside.helper.FarmBackupTest
+          python3 -m unittest discover -s tests -p 'release_signing_test.py' -v
+      - name: Assemble unsigned release APK (retry dependency rate limit only)
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle :app:assembleRelease 2>&1 | tee /tmp/gradle-build.log; then exit 0; fi
+            if ! grep -q 'status code 429' /tmp/gradle-build.log || [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 30))
+          done
+      - name: Verify and name unsigned staging APK
+        run: |
+          python3 scripts/release_apk.py inspect-unsigned --input app/build/outputs/apk/release/app-release-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk Seaside-Farm-Helper-3.46-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seaside-farm-helper-unsigned
+          path: Seaside-Farm-Helper-3.46-unsigned.apk
+          if-no-files-found: error
