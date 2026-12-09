@@ -18,6 +18,9 @@ The application is not considered autonomous just because compilation, parser te
 6. Only after these pass, expand repeated foreground operation. Report device acceptance separately from CI.
 
 ## Next user test
+
+The 3.44 CI APK has a different signing certificate from the verified 3.43 CI APK, so it cannot replace that installation in place. Export supported helper planner/routine data before a helper reinstall if needed; learned visual samples and approval state are not included in the current backup. Leave Family Farm Seaside itself installed. Record the signing limitation until a stable private signing key is configured.
+
 Open the clear main farm and tap **Farm all** once. In 3.44 this recognition entry is present in both simple and advanced panels; **Saved farm** is the separate recorded-position action. The helper may move its controls once if they cover an eligible crop, then rereads the screen before selecting an action.
 
 Return to the helper and open **Last farm report → Copy report** if no job completes; no PIN is needed to read/copy it. The report includes the installed version and separate timestamps/versions for the last status, screen read and farm session. Capture/text/matching timings identify stalls. **Show targets** remains a read-only way to inspect missing or wrong candidate boxes. If a gesture was sent, review **Last harvest** and verify actual inventory change. Do not ask the user to repeat known setup or reinstall repeatedly without a reason.
