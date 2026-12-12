@@ -1,5 +1,13 @@
 # Work handover — Seaside Farm Helper
 
+## 3.47 longer foreground watch and stable outcomes — development checkpoint, 12 December 2026
+
+- Source based on 3.46, active branch build/android-v2, PR #1. Updated version to 3.47 (code 62). No actual device harvest or inventory confirmation has been supplied.
+- The no-training **Farm all** mode no longer quits after two empty image scans or immediately after the first visibly changed harvest. While the original game remains foreground, it polls with bounded 2.5–10-second delays, for at most 24 consecutive empty reads and no longer than the existing three-minute session. An observed semantic change or verified local harvest resets only the idle count, never the session deadline. STOP, 5 visual attempts, 20 semantic changes, screenshot/geometry safeguards, warnings and purchase restrictions remain. Free rewards still use the shorter two-rescan behaviour.
+- Trained Harvest, Collect, Plant, Feed and Restock actions now require **two independent, newer, stable post-action target samples** instead of treating any single-frame visual change as progress. The new guard rejects transitional animation, missing or flat image data and disagreement between two observations, and stops an unconfirmed action without repeating it. The evidence exporter can include the last comparable second frame, with the outcome typed explicitly; even two stable changed images do not prove inventory, crop growth, or production completion.
+- Added pure Java regression tests for the foreground session watch and post-action stability guard. CI native test job runs both. Code/build verification and source commit are not yet confirmed in this checkpoint.
+- No unverified planting menu, purchasing, RC spending or unattended background gameplay was enabled. The next physical acceptance test remains a witnessed Farm all session, game inventory review, and a single exported evidence ZIP.
+
 Updated 9 December 2026. This file is the compact continuity record for ChatGPT Work or any coding agent. No need to reconstruct chat history.
 
 ## 3.46 trained automation and fresh-action checks — 9 December 2026

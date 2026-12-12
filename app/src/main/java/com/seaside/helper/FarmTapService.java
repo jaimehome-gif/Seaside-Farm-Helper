@@ -28,6 +28,7 @@ public class FarmTapService extends AccessibilityService {
     private ScreenContext lastScreen;
     private String iconReport="",rewardReport="",nextReport="";
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
+    private FarmWatchPolicy watchPolicy;
     private boolean freeRewardMode;
     private String readFailure="",captureFailure="",lastReadReport="";
     private View hiddenReadPanel;
@@ -781,7 +782,11 @@ public class FarmTapService extends AccessibilityService {
     private void recogniseWithoutSetup(boolean rewardsOnly){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();beginTrace();freeRewardMode=rewardsOnly;semanticRun=true;semanticDeadline=SystemClock.elapsedRealtime()+180000;semanticChanges=0;visualAttempts.clear();visualHarvested=0;visualBaseline=null;visualBaselineTarget=null;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
+        stop();beginTrace();freeRewardMode=rewardsOnly;semanticRun=true;
+        long watchStart=SystemClock.elapsedRealtime();
+        semanticDeadline=watchStart+FarmWatchPolicy.MAX_DURATION_MS;
+        watchPolicy=rewardsOnly?null:new FarmWatchPolicy(watchStart,semanticDeadline);
+        semanticChanges=0;visualAttempts.clear();visualHarvested=0;visualBaseline=null;visualBaselineTarget=null;semanticReadRetries=0;semanticIdle=0;semanticVerifyRetry=0;semanticGoals.clear();semanticAttempted.clear();
         visualPanelMoved=false;
         safetyMessage=freeRewardMode?"Looking for earned free rewards…":"Looking for ready farm jobs…";updateStatus();
         final int token=generation;
@@ -868,6 +873,7 @@ public class FarmTapService extends AccessibilityService {
                     halt("Ready control did not change. No repeat action sent.");return;
                 }
                 semanticChanges++;semanticVerifyRetry=0;
+                if(watchPolicy!=null)watchPolicy.activity(SystemClock.elapsedRealtime());
             }
             if(semanticChanges>=20){halt("Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.");return;}
             ReadyNode target=null;
@@ -892,14 +898,32 @@ public class FarmTapService extends AccessibilityService {
                 }
             }
             if(target==null){
-                if(visualHarvested>0){halt("Farm pass complete: "+visualHarvested+" visually verified harvest changes. Check inventory.");return;}
+                if(!freeRewardMode&&visualAttempts.size()>=5){halt("Five experimental visual harvest attempts used. Check actual inventory before a new session.");return;}
                 if(!freeRewardMode&&semanticChanges==0&&visualAttempts.isEmpty()&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
                     stop();startFamilyHelp(null,true);return;
                 }
-                if(semanticIdle++<2){safetyMessage="Waiting for ready jobs…";updateStatus();main.postDelayed(()->semanticScan(token,null),5000);return;}
+                String watchEnd="";
+                if(!freeRewardMode&&watchPolicy!=null){
+                    FarmWatchPolicy.Decision next=watchPolicy.empty(SystemClock.elapsedRealtime());
+                    if(next.reason==FarmWatchPolicy.Reason.WAIT){
+                        semanticIdle++;
+                        safetyMessage="Watching for ready jobs ("+next.idleScans+" empty reads, "
+                            +Math.max(1,next.remainingMs/1000)+"s left). STOP ends the session.";
+                        if(next.idleScans==1||next.idleScans%4==0)trace("No eligible ready job; empty read "+next.idleScans+"; "+next.remainingMs/1000+"s left");
+                        updateStatus();
+                        main.postDelayed(()->semanticScan(token,null),next.delayMs);
+                        return;
+                    }
+                    watchEnd="\nForeground watch ended: "+next.reason+" after "+next.idleScans+" empty reads.";
+                }else if(semanticIdle++<2){
+                    safetyMessage="Checking for earned free rewards again…";
+                    updateStatus();
+                    main.postDelayed(()->semanticScan(token,null),5000);
+                    return;
+                }
                 String report=semanticChanges>0?"Auto farm finished: "+semanticChanges+" controls changed. Check progress in game.":"No verified ready game controls found. No actions sent.";
                 String selection=freeRewardMode?"Free reward mode requires a verified clickable reward.":FarmObjects.selectionReport(farmObjects,visualAttempts,m->visualTargetClear(farmObjects,m));
-                halt(selection+"\n"+lastReadReport+"\n"+report+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
+                halt(selection+"\n"+lastReadReport+"\n"+report+watchEnd+(nextReport.isEmpty()?"":"\n"+nextReport)+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
             }
             semanticIdle=0;
             final ReadyNode selected=target;
@@ -1074,6 +1098,7 @@ public class FarmTapService extends AccessibilityService {
         // mistaken for camera motion. Never advance this reference on uncertainty.
         visualBaseline=farmObjects;visualBaselineTarget=target;
         visualHarvested++;semanticIdle=0;
+        if(watchPolicy!=null)watchPolicy.activity(SystemClock.elapsedRealtime());
         if(visualAttempts.size()>=5){halt("Farm pass complete: "+visualHarvested+" visual harvest changes. Check inventory.");return;}
         safetyMessage=visualHarvested+" harvest changes verified. Looking for next job…";updateStatus();
         main.postDelayed(()->semanticScan(token,null),1000);
@@ -1549,36 +1574,59 @@ public class FarmTapService extends AccessibilityService {
             },null,null,true);
         },700);
     }
-    private void verifyTrainedTap(int token,int source,ReadFrame before,int[] beforeSample,boolean finalRead){
+    private void verifyTrainedTap(int token,int source,ReadFrame before,int[] beforeSample,int[] firstAfter,long firstAt){
         if(!trainedContext(token))return;
         readScreenText(rows->{
             if(!trainedContext(token))return;
-            if(!trainedScreen(rows)){
+            if(!trainedScreen(rows)||!freshActionFrame()){
                 trainedSession.outcome(source,TrainedFarmSession.Outcome.UNAVAILABLE,0,SystemClock.elapsedRealtime());
-                finishTrainedRun("Post-action farm view could not be verified");return;
+                finishTrainedRun("Post-action farm view or fresh capture could not be verified");return;
             }
             int[] actual=lastTrainedRead.samples[source];
-            boolean changed=usefulSample(actual)&&!visualMatch(beforeSample,actual)&&!visualMatch(runVisuals.get(source),actual);
-            if((!changed||!freshActionFrame())&&!finalRead){
-                safetyMessage="Waiting for the action animation…";updateStatus();
-                main.postDelayed(()->verifyTrainedTap(token,source,before,beforeSample,true),1800);return;
+            if(firstAfter==null){
+                if(actual==null){
+                    trainedSession.outcome(source,TrainedFarmSession.Outcome.UNAVAILABLE,0,SystemClock.elapsedRealtime());
+                    finishTrainedRun("First post-action target sample was unavailable");return;
+                }
+                final int[] first=actual.clone();
+                final long capturedAt=lastTrainedRead.requestedAt;
+                trace("First post-action image captured; waiting for a stable independent result");
+                safetyMessage="Checking the action settled after the animation…";updateStatus();
+                main.postDelayed(()->verifyTrainedTap(token,source,before,beforeSample,first,capturedAt),1500);
+                return;
             }
-            TrainedFarmSession.Outcome outcome=actual==null||!freshActionFrame()?TrainedFarmSession.Outcome.UNAVAILABLE:
-                changed?TrainedFarmSession.Outcome.CHANGED:TrainedFarmSession.Outcome.UNCHANGED;
-            TrainedFarmSession.Decision decision=trainedSession.outcome(source,outcome,lastTrainedRead.requestedAt,SystemClock.elapsedRealtime());
-            if(decision.reason==TrainedFarmSession.Reason.STALE_FRAME){
-                trainedSession.outcome(source,TrainedFarmSession.Outcome.UNAVAILABLE,0,SystemClock.elapsedRealtime());finishTrainedRun("A new post-action capture was unavailable");return;
+            if(lastTrainedRead.requestedAt<=firstAt){
+                trainedSession.outcome(source,TrainedFarmSession.Outcome.UNAVAILABLE,0,SystemClock.elapsedRealtime());
+                finishTrainedRun("Second post-action image was not newer than the first");return;
             }
-            autoChanged=trainedSession.changes();autoUnconfirmed=trainedSession.unconfirmed();
-            String description=outcome==TrainedFarmSession.Outcome.CHANGED?"Appearance changed; inventory and production completion are not confirmed.":
-                outcome==TrainedFarmSession.Outcome.UNCHANGED?"The trained target did not show a confirmed appearance change.":"A fresh post-action result was unavailable.";
-            trace("Trained "+actionName(autoActions.get(source))+" outcome: "+outcome+". "+description);
-            if(outcome!=TrainedFarmSession.Outcome.UNAVAILABLE&&before!=null){
-                PointF p=runPoints.get(source);int r=Math.max(1,Math.round(dp(24)*before.width/(float)before.screenWidth));
+            TrainedOutcomeGuard.State state=TrainedOutcomeGuard.compare(beforeSample,runVisuals.get(source),firstAfter,actual);
+            PointF p=runPoints.get(source);
+            if(before!=null&&lastReadFrame!=null){
+                int r=Math.max(1,Math.round(dp(24)*before.width/(float)before.screenWidth));
                 int cx=Math.round(p.x*before.width/before.screenWidth),cy=Math.round(p.y*before.height/before.screenHeight);
                 int x=Math.max(0,cx-r),y=Math.max(0,cy-r),w=Math.min(before.width-x,r*2+1),h=Math.min(before.height-y,r*2+1);
-                recordEvidencePair(before,lastReadFrame,new EvidenceBundle.Target(actionName(autoActions.get(source)),x,y,w,h),actionName(autoActions.get(source)),outcome+": "+description);
+                recordEvidencePair(before,lastReadFrame,new EvidenceBundle.Target(actionName(autoActions.get(source)),x,y,w,h),
+                    actionName(autoActions.get(source)),state+": two independent post-action reads; inventory not verified");
             }
+            if(state==TrainedOutcomeGuard.State.UNSTABLE||state==TrainedOutcomeGuard.State.UNAVAILABLE){
+                trace("Trained action result not stable: "+state+"; no further taps");
+                trainedSession.outcome(source,TrainedFarmSession.Outcome.UNAVAILABLE,0,SystemClock.elapsedRealtime());
+                finishTrainedRun(state==TrainedOutcomeGuard.State.UNSTABLE?
+                    "Post-action pictures still changed or disagreed; no completion inferred":
+                    "Unable to confirm a textured, stable post-action target");return;
+            }
+            TrainedFarmSession.Outcome outcome=state==TrainedOutcomeGuard.State.CHANGED?
+                TrainedFarmSession.Outcome.CHANGED:TrainedFarmSession.Outcome.UNCHANGED;
+            TrainedFarmSession.Decision decision=trainedSession.outcome(source,outcome,lastTrainedRead.requestedAt,SystemClock.elapsedRealtime());
+            if(decision.reason==TrainedFarmSession.Reason.STALE_FRAME){
+                trainedSession.outcome(source,TrainedFarmSession.Outcome.UNAVAILABLE,0,SystemClock.elapsedRealtime());
+                finishTrainedRun("Newer post-action evidence was stale");return;
+            }
+            autoChanged=trainedSession.changes();autoUnconfirmed=trainedSession.unconfirmed();
+            String description=outcome==TrainedFarmSession.Outcome.CHANGED?
+                "The target appearance was stable across two new captures. Inventory and task completion remain unverified.":
+                "The target still matched its earlier appearance on two new captures.";
+            trace("Trained "+actionName(autoActions.get(source))+" settled result: "+outcome+". "+description);
             trainedDecision(token,decision);
         },null,null,true);
     }
@@ -1831,7 +1879,7 @@ public class FarmTapService extends AccessibilityService {
                 if(queue!=null&&trainedSession==queue){
                     trace("Android completed trained gesture; reading its result");
                     safetyMessage="Checking the action result…";updateStatus();
-                    main.postDelayed(()->verifyTrainedTap(run,source,evidenceBefore,beforeSample,false),1500);return;
+                    main.postDelayed(()->verifyTrainedTap(run,source,evidenceBefore,beforeSample,null,-1L),1500);return;
                 }
                 if(autoPass){verifyAutoTap(run,p);return;}
                 index++;if(index==runPoints.size()){index=0;completed++;}
@@ -1844,7 +1892,9 @@ public class FarmTapService extends AccessibilityService {
     private void stop(){
         traceActive=false;clearVisualPreview();cancelVision();
         if(gestureCycle!=null){gestureCycle.stop();gestureCycle=null;}gestureWatchdog.removeCallbacksAndMessages(null);
-        if(trainedSession!=null){trainedSession.cancel();trainedSession=null;}lastTrainedRead=null;lastReadFrame=null;
+        if(trainedSession!=null){trainedSession.cancel();trainedSession=null;}
+        if(watchPolicy!=null){watchPolicy.stop();watchPolicy=null;}
+        lastTrainedRead=null;lastReadFrame=null;
         sessionFirstRead=sessionLatestRead=null;sessionGestureAttempted=false;
         visualBaseline=null;visualBaselineTarget=null;visualAttempts.clear();restoreReadPanel();
         freeRewardMode=false;semanticRun=false;semanticAttempted.clear();

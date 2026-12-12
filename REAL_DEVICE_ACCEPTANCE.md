@@ -19,7 +19,7 @@ The application is not considered autonomous just because compilation, parser te
 
 ## Next user test
 
-Use the verified signed **3.46** installer supplied with its release record. It reuses the retained 3.45 signing identity and has a higher version code, so install it over 3.45. Public CI ZIPs contain unsigned staging material and are not installers. The previously delivered 3.43/3.44 temporary-key installers require the older migration procedure documented in `RELEASE_SIGNING.md`; do not uninstall Family Farm Seaside.
+Use the newest verified signed installer after the 3.47 build and signing checks finish; until then, the already verified **3.46** installer remains the installable baseline. It reuses the retained 3.45 signing identity and has a higher version code, so install it over 3.45. Public CI ZIPs contain unsigned staging material and are not installers. The previously delivered 3.43/3.44 temporary-key installers require the older migration procedure documented in `RELEASE_SIGNING.md`; do not uninstall Family Farm Seaside.
 
 Open the clear main farm and tap **Farm all** once. Existing approved trained routines use the new fair two-minute queue. Otherwise this starts no-training recognition and experimental visual harvesting. A selected graphical crop gets a new local image check plus fresh OCR before its tap, and a newer outcome read afterwards. Trained jobs use separate ready-state checks and do not repeat an attempted job. The helper stops if the view changes or verification is unavailable. Check the game's inventory for actual progress.
 
