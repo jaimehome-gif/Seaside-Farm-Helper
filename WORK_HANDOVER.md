@@ -1,5 +1,13 @@
 # Work handover — Seaside Farm Helper
 
+## 3.48 safe Farm all fallback and read-only game survey — 12 December 2026
+
+- Based on verified signed 3.47, code 62. New version **3.48 (code 63)** preserves all previous functionality and release signing identity.
+- Fixed a user-facing one-button dead end: ordinary saved **Farm all** now falls back to the existing no-training, safeguarded screen-recognition flow when saved display geometry, background landmarks or learned targets are missing or the scene moved. Mission and coin jobs never switch to another task, and any inactive game, warning dialog or screenshot failure still blocks a fallback. Normal recognition never adds guessed planting/feeding/production coordinates.
+- Added a user-triggered **Observe** button alongside Show targets in simple mode and alongside Read screen in advanced Setup. The observer performs **zero game taps** and takes up to four independent screenshots of the foreground game while the user navigates seed, animal or machine screens. It stops on focus loss, STOP, repeated capture failures, or a fixed 90-second ceiling. Earlier and later successful frames plus screen classification and timestamps use the existing private local evidence mechanism and explicit export. No network permission, automatic sharing or phone-wide capture was added.
+- Added pure policy tests for the normal-vs-approved job fallback and the bounded read-only observer. The CI workflow includes both test executables. Retain explicit device acceptance: a real harvest/plant/feed/produce cycle is still unverified. Screens from authored game assets or synthetic tests do not establish action success.
+- CI/source release verification pending at this code checkpoint. Do not offer unsigned CI staging as an installable APK; reuse the private 3.45+ release signing identity for the final installer.
+
 ## 3.47 longer foreground watch and stable outcomes — development checkpoint, 12 December 2026
 
 ### Verified 3.47 release — 12 December 2026

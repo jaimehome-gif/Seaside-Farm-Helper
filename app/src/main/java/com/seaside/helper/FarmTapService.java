@@ -29,7 +29,7 @@ public class FarmTapService extends AccessibilityService {
     private String iconReport="",rewardReport="",nextReport="";
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
     private FarmWatchPolicy watchPolicy;
-    private boolean freeRewardMode;
+    private boolean freeRewardMode,fallbackHarvestOnly;
     private String readFailure="",captureFailure="",lastReadReport="";
     private View hiddenReadPanel;
     private void restoreReadPanel(){if(hiddenReadPanel!=null){hiddenReadPanel.setAlpha(1f);hiddenReadPanel=null;}}
@@ -78,6 +78,7 @@ public class FarmTapService extends AccessibilityService {
     private boolean sessionGestureAttempted;
     private TrainedObservation lastTrainedRead;
     private TrainedFarmSession trainedSession;
+    private ScreenSurveyPolicy surveySession;
     private ActionCycle gestureCycle;
     private final Handler gestureWatchdog=new Handler(Looper.getMainLooper());
     private static final long MAX_ACTION_FRAME_AGE_MS=5000;
@@ -460,7 +461,7 @@ public class FarmTapService extends AccessibilityService {
         LinearLayout freeRow=new LinearLayout(this);
         familyButton(freeRow,btn("Mission",this::checkMissionProgress));
         familyButton(freeRow,btn("Move",()->{if(!running&&!semanticRun&&!capturing&&!readingText){stop();bottom=!bottom;hidePanel();showPanel();}}));panel.addView(freeRow);
-        LinearLayout previewRow=new LinearLayout(this);familyButton(previewRow,btn("Show targets",this::previewFarmTargets));panel.addView(previewRow);
+        LinearLayout previewRow=new LinearLayout(this);familyButton(previewRow,btn("Show targets",this::previewFarmTargets));familyButton(previewRow,btn("Observe",this::observeGame));panel.addView(previewRow);
         int width=Math.min(dp(220),Math.max(dp(144),dimensions().x/3));
         try{wm.addView(panel,params(width,-2,Gravity.CENTER_VERTICAL|(bottom?Gravity.LEFT:Gravity.RIGHT)));}catch(RuntimeException e){panel=null;status=null;}
         updateStatus();
@@ -565,7 +566,7 @@ public class FarmTapService extends AccessibilityService {
             FarmObjects.Result reference,FarmObjects.Match target,boolean trained){
         clearVisualPreview();
         readFailure="";lastReadReport="";
-        if(readingText||capturing||(running&&!(trained&&autoPass&&trainedSession!=null))||Build.VERSION.SDK_INT<30||!inGame()){readFailure=Build.VERSION.SDK_INT<30?"Needs Android 11+":"Game window not available or another action is running";callback.accept(null);return;}
+        if(readingText||capturing||(running&&!(surveySession!=null||(trained&&autoPass&&trainedSession!=null)))||Build.VERSION.SDK_INT<30||!inGame()){readFailure=Build.VERSION.SDK_INT<30?"Needs Android 11+":"Game window not available or another action is running";callback.accept(null);return;}
         final int token=generation,request=++textSerial;
         final Point display=dimensions();
         final ScreenReadCycle cycle=new ScreenReadCycle(SystemClock.elapsedRealtime(),display.x,display.y,rotation());
@@ -782,7 +783,7 @@ public class FarmTapService extends AccessibilityService {
     private void recogniseWithoutSetup(boolean rewardsOnly){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
-        stop();beginTrace();freeRewardMode=rewardsOnly;semanticRun=true;
+        stop();beginTrace();freeRewardMode=rewardsOnly;fallbackHarvestOnly=false;semanticRun=true;
         long watchStart=SystemClock.elapsedRealtime();
         semanticDeadline=watchStart+FarmWatchPolicy.MAX_DURATION_MS;
         watchPolicy=rewardsOnly?null:new FarmWatchPolicy(watchStart,semanticDeadline);
@@ -881,6 +882,10 @@ public class FarmTapService extends AccessibilityService {
             candidates.sort(java.util.Comparator.comparingInt(n->freeRewardMode?FreeResources.priority(n.label):AutonomousJob.priority(n.label,previousLabel,semanticGoals)));
             for(ReadyNode n:candidates){
                 if(semanticAttempted.contains(n.key)||(freeRewardMode&&!FreeResources.inRewardMode(n.label)))continue;
+                if(fallbackHarvestOnly){
+                    AutonomousJob.Kind kind=AutonomousJob.kind(n.label);
+                    if(kind!=AutonomousJob.Kind.HARVEST&&kind!=AutonomousJob.Kind.COLLECT)continue;
+                }
                 int same=0;for(ReadyNode other:candidates)if(n.key.equals(other.key)||Rect.intersects(n.bounds,other.bounds))same++;
                 if(same==1){target=n;break;}
             }
@@ -1138,6 +1143,58 @@ public class FarmTapService extends AccessibilityService {
             main.postDelayed(()->{if(token==generation&&visualPreview==markers){clearVisualPreview();updateStatus();}},10000);
         });
     }
+    private void observeGame(){
+        // Read only. The child can browse the seed, cow or machine screens;
+        // the helper never clicks or purchases while this observation is running.
+        if(running||semanticRun||capturing||readingText||recorder!=null)return;
+        if(Build.VERSION.SDK_INT<30||!inGame()){
+            halt("Open Family Farm Seaside on Android 11+ before observing.");return;
+        }
+        stop();
+        long started=SystemClock.elapsedRealtime();
+        surveySession=new ScreenSurveyPolicy(started,ScreenSurveyPolicy.MAX_DURATION_MS);
+        running=true;runName="Observe only";beginTrace();
+        trace("Read-only survey; navigate to seed, animal or machine screens manually; no helper taps");
+        final int token=generation;
+        safetyMessage="Observing the game without tapping or spending";updateStatus();
+        main.postDelayed(()->{
+            if(token==generation&&surveySession!=null)
+                halt("Read-only survey reached its time limit after "+surveySession.samples()+" successful screens. No game taps were sent.");
+        },ScreenSurveyPolicy.MAX_DURATION_MS);
+        observeNextScreen(token);
+    }
+
+    private void observeNextScreen(int token){
+        if(token!=generation||surveySession==null)return;
+        if(!inGame()){
+            halt("Read-only survey stopped because the game lost focus. No helper taps were sent.");return;
+        }
+        readScreenText(rows->{
+            if(token!=generation||surveySession==null)return;
+            ScreenSurveyPolicy.Decision step;
+            if(rows==null||lastReadFrame==null){
+                trace("Survey read failed: "+(readFailure.isEmpty()?"frame unavailable":readFailure));
+                step=surveySession.failedRead(SystemClock.elapsedRealtime());
+            }else{
+                step=surveySession.frame(lastReadFrame.requestedAt,SystemClock.elapsedRealtime());
+                trace("Survey frame "+surveySession.samples()+"/4; view="+
+                    (lastScreen==null?"unknown":lastScreen.kind)+
+                    "; image="+lastReadFrame.width+"x"+lastReadFrame.height+
+                    "; "+(screenBlockReason.isEmpty()?"no visible warnings":"read-only warning: "+screenBlockReason));
+            }
+            if(step.reason==ScreenSurveyPolicy.Reason.MORE){
+                safetyMessage="Read-only observation: "+step.samples+"/4 screenshots captured. No helper taps.";
+                updateStatus();
+                main.postDelayed(()->observeNextScreen(token),step.delayMs);
+                return;
+            }
+            if(step.reason==ScreenSurveyPolicy.Reason.COMPLETE)
+                halt("Read-only observation complete: "+step.samples+" game screenshots; zero helper taps. Export farm evidence from the helper app.");
+            else
+                halt("Read-only observation stopped ("+step.reason+") after "+step.samples+" successful screens. No helper taps.");
+        });
+    }
+
     private void inspectScreen(){
         if(recorder!=null)return;
         if(running||semanticRun||capturing||readingText){stop();}
@@ -1177,6 +1234,20 @@ public class FarmTapService extends AccessibilityService {
             diagnostic(safetyMessage);updateStatus();Toast.makeText(this,safetyMessage,Toast.LENGTH_LONG).show();
         });
     }
+    private void switchToVisualFarm(String why){
+        // Normal Farm all may recover from stale saved coordinates. Never
+        // reinterpret a separately approved mission or coin job this way.
+        if(FamilyAccess.coinJob()||FamilyAccess.mission()!=null||!inGame()||dialogWarning()){
+            halt("Saved routine not available; the current game or approved task prevents fallback.");return;
+        }
+        diagnostic("Normal Farm all: "+why+". Switching to safe on-screen recognition only.");
+        startSimpleFarm(); // Locks advanced tools and retains all no-training action guards.
+        if(semanticRun){
+            fallbackHarvestOnly=true;
+            trace("Using no-training harvest and collection only: "+why);
+        }
+    }
+
     private void startSimpleFarm(){
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         FamilyAccess.lock();stop();hidePanel();compact=true;editing=false;showPanel();
@@ -1189,11 +1260,23 @@ public class FarmTapService extends AccessibilityService {
         int approved=FamilyAccess.profile();
         if(approved<0||approved>=profiles.length){halt("Choose your farm in Settings.");return;}
         if(profile!=approved){stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
-        if(!inGame()||!geometryMatches()||Build.VERSION.SDK_INT<30||dialogWarning()||autoAnchors.size()!=2){halt("Open your saved farm view or check Settings.");return;}
-        ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
+        if(!inGame()||Build.VERSION.SDK_INT<30||dialogWarning()){
+            halt("Open the unlocked Family Farm Seaside game on Android 11+ and close any warning dialog.");return;
+        }
         final boolean coinJob=FamilyAccess.coinJob();final MissionGoal approvedGoal=FamilyAccess.mission();
-        if(live!=null&&(approvedGoal==null||!approvedGoal.sameGoal(live)||live.done<approvedGoal.done)){halt("Mission changed. Check Settings.");return;}
+        if(live!=null&&(approvedGoal==null||!approvedGoal.sameGoal(live)||live.done<approvedGoal.done)){
+            halt("Mission changed. Check Settings.");return;
+        }
         final MissionGoal mission=live==null?approvedGoal:live;final boolean returnApproved=FamilyAccess.missionNavigation();
+        final boolean restricted=mission!=null||coinJob;
+        FarmEntryPolicy.Route entry=FarmEntryPolicy.choose(restricted,true,geometryMatches(),autoAnchors.size()==2,true,true);
+        if(entry==FarmEntryPolicy.Route.VISUAL_ONLY){
+            switchToVisualFarm("Saved positions or farm landmarks no longer match the display");return;
+        }
+        if(entry==FarmEntryPolicy.Route.STOP){
+            halt("Approved mission or coin job needs its original saved farm layout; no alternate actions were sent.");return;
+        }
+        ArrayList<PointF> seq=new ArrayList<>();ArrayList<int[]> samples=new ArrayList<>();ArrayList<Integer> actions=new ArrayList<>();
         int mask=FamilyAccess.production();
         ArrayList<Integer> enabled=new ArrayList<>();if(mission!=null){enabled.add(mission.action);}else{enabled.add(0);enabled.add(2);if((mask&1)!=0)enabled.add(1);if((mask&2)!=0)enabled.add(3);if((mask&4)!=0)enabled.add(11);}
         if(mission!=null&&!mission.itemKey().equals(trainedItem(mission.action))){halt("Label the learned routine in Settings for "+mission.item+".");return;}
@@ -1203,13 +1286,24 @@ public class FarmTapService extends AccessibilityService {
             for(int i=0;i<seq.size();i++)if(actions.get(i)==a&&Math.hypot(seq.get(i).x-q.x,seq.get(i).y-q.y)<dp(12))near=true;
             if(!near){seq.add(new PointF(q.x,q.y));samples.add(sample.clone());actions.add(a);}
         }
-        if(seq.isEmpty()){halt("No learned farm jobs. Check Settings.");return;}
+        if(seq.isEmpty()){
+            if(FarmEntryPolicy.choose(restricted,true,true,true,false,true)==FarmEntryPolicy.Route.VISUAL_ONLY){
+                switchToVisualFarm("No usable learned farm targets at this zoom");return;
+            }
+            halt("The approved mission or coin job has no matching learned targets. No alternate actions sent.");return;
+        }
         stop();final int preview=generation;
         safetyMessage=mission==null?"Checking your farm jobs…":"Checking trained "+MissionGoal.verb(mission.action).toLowerCase(java.util.Locale.ROOT)+" spots for "+mission.item+"…";updateStatus();
         capture(b->{
             if(preview!=generation||!inGame()||!geometryMatches())return;
             if(dialogWarning()){halt("Farm view changed. Open your saved farm.");return;}
-            if(!autoSceneMatches(b)){if(b!=null&&mission!=null&&returnApproved&&allowNavigation){navigateToFarm(mission);return;}halt("Farm view changed. Open your saved farm.");return;}
+            if(!autoSceneMatches(b)){
+                if(b!=null&&mission!=null&&returnApproved&&allowNavigation){navigateToFarm(mission);return;}
+                if(FarmEntryPolicy.choose(restricted,b!=null&&!dialogWarning(),true,true,true,false)==FarmEntryPolicy.Route.VISUAL_ONLY){
+                    switchToVisualFarm("Saved landmark scene has changed; restarting with visual-only farm recognition");return;
+                }
+                halt("Saved farm view did not match. No approved mission/coin or unsafe fallback was attempted.");return;
+            }
             ArrayList<Boolean> ready=new ArrayList<>();for(int i=0;i<seq.size();i++)ready.add(visualMatch(samples.get(i),visualSample(b,seq.get(i))));
             java.util.List<Integer> order=new ArrayList<>();
             if(mission==null&&!coinJob){for(int i=0;i<seq.size();i++)order.add(i);}
@@ -1264,6 +1358,7 @@ public class FarmTapService extends AccessibilityService {
         panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(5),dp(4),dp(5),dp(4));panel.setBackgroundColor(Color.rgb(25,65,49));
         status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(12);status.setMaxWidth(dp(310));status.setMaxLines(3);panel.addView(status);
         panel.addView(btn("Farm all",this::startSimpleFarm));
+        panel.addView(btn("Observe (no taps)",this::observeGame));
         if(!compact){
         ScrollView scroll=new ScrollView(this);LinearLayout setup=new LinearLayout(this);setup.setOrientation(LinearLayout.VERTICAL);scroll.addView(setup);
         for(int first=page*5;first<Math.min(page*5+5,actionNames.length);first+=3){
@@ -1301,6 +1396,10 @@ public class FarmTapService extends AccessibilityService {
         updateStatus();
     }
     private void updateStatus(){
+        if(surveySession!=null){
+            if(status!=null)status.setText("OBSERVE ONLY — no farming taps. "+surveySession.samples()+"/4 screenshots read.\nNavigate game screens yourself, then export farm evidence.");
+            return;
+        }
         if(!panelAdvanced){if(status!=null)status.setText(running&&familyRun?trainedSession!=null?safetyMessage+"\n"+trainedSession.attempts()+" attempts • "+trainedSession.changes()+" visible changes":"Helping: "+actionName(autoActions.get(Math.min(index,autoActions.size()-1)))+" • "+autoHits+" taps":!safetyMessage.isEmpty()?safetyMessage:FamilyAccess.helpReady()?(FamilyAccess.coinJob()?"Ready! Tap Coin job.":FamilyAccess.mission()!=null?"Ready! Tap Mission help.":"Ready! Tap Farm all."):"Tap Farm all to find ready jobs.");return;}
         if(productionButton!=null)productionButton.setText(productionMask==0?"Auto production: off":"Production: "+Integer.bitCount(productionMask)+"/3");
         if(autoRoundsButton!=null)autoRoundsButton.setText("Auto: "+(autoRounds==1?2:5)+" min");
@@ -1893,11 +1992,12 @@ public class FarmTapService extends AccessibilityService {
         traceActive=false;clearVisualPreview();cancelVision();
         if(gestureCycle!=null){gestureCycle.stop();gestureCycle=null;}gestureWatchdog.removeCallbacksAndMessages(null);
         if(trainedSession!=null){trainedSession.cancel();trainedSession=null;}
+        if(surveySession!=null){surveySession.stop();surveySession=null;}
         if(watchPolicy!=null){watchPolicy.stop();watchPolicy=null;}
         lastTrainedRead=null;lastReadFrame=null;
         sessionFirstRead=sessionLatestRead=null;sessionGestureAttempted=false;
         visualBaseline=null;visualBaselineTarget=null;visualAttempts.clear();restoreReadPanel();
-        freeRewardMode=false;semanticRun=false;semanticAttempted.clear();
+        freeRewardMode=false;fallbackHarvestOnly=false;semanticRun=false;semanticAttempted.clear();
         if(readingText&&screenReadCycle!=null){
             screenReadCycle.cancel(SystemClock.elapsedRealtime());
             saveReadReport(screenReadCycle,"Read cancelled during "+screenReadCycle.stageName());
