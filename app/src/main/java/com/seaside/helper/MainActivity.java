@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.48");
+        title.setText("My Farm Helper 3.49");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -492,7 +492,7 @@ public class MainActivity extends Activity {
         }catch(RuntimeException e){endBackupWork();note("Restore recovery is incomplete. Keep tap controls disabled and reopen the helper.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.48 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.49 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }

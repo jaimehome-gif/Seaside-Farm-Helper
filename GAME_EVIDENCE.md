@@ -89,3 +89,11 @@ No seed-selection coordinates, planting gestures, input quantities or production
 4. Use the local evidence export to collect real full-frame before/after examples, target coordinates, version, request times and typed outcomes. Those observations can establish actual scale/placement and distinguish product collection from UI-only changes.
 
 A live seed-choice screen, a verified seed/resource change, an observed growing plot, and a full harvest/plant/harvest cycle are still missing. Animal feeding, machine restocking and product collection need independent real before/after validation before expanding repeat behaviour. See `REAL_DEVICE_ACCEPTANCE.md`.
+
+## December 12: harvest controls and automation costs (research update)
+
+The farming guide describes a two-step **sickle** sequence: select an already ripe crop, then drag the revealed sickle to harvest it. The exported game base APK has `assets/android/panelui_sickle.ccbi` whose resource names point to `soilstatusui.plist / panelui_-sickle.png`; that frame is 93×106 in the original packed ASTC texture. The helper must not infer that the first selection tap collected anything. Reference: https://family-farm-seaside.fandom.com/wiki/Crops
+
+The official Century Games support article confirms the native game automation takes **one OP for each ingredient added and each finished product taken out**, works only with the game open, and stops if supplies or OP are exhausted. Batch production similarly requires OP. The current helper does not activate those in-game paid-resource systems by itself. Reference: https://centurygames.helpshift.com/hc/en/3-family-farm-seaside/faq/1224-automation-and-op/ and https://centurygames.helpshift.com/hc/en/3-family-farm-seaside/faq/1238-batch-production/
+
+The source-level 3.49 tool locator tests are synthetic appearances, not decoded sickle pixels or a witnessed game gesture. Before treating the harvest drag as reliable, verify one live wheat plot moves to bare soil and the inventory count rises. If it does not, stop on the unknown state and use the versioned evidence export to ground the next repair.
