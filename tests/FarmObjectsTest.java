@@ -10,6 +10,36 @@ public final class FarmObjectsTest {
     static void draw(int[] p,int w,FarmObjects.Template t,int x,int y){
         for(int j=0;j<8;j++)for(int i=0;i<8;i++)for(int yy=y+j*t.h/8;yy<y+(j+1)*t.h/8;yy++)for(int xx=x+i*t.w/8;xx<x+(i+1)*t.w/8;xx++)p[yy*w+xx]=t.p[j*8+i];
     }
+    static void drawSized(int[] pixels,int screenWidth,FarmObjects.Template t,
+                         int x,int y,int width,int height){
+        for(int j=0;j<8;j++)for(int i=0;i<8;i++)
+            for(int yy=y+j*height/8;yy<y+(j+1)*height/8;yy++)
+                for(int xx=x+i*width/8;xx<x+(i+1)*width/8;xx++)
+                    pixels[yy*screenWidth+xx]=t.p[j*8+i];
+    }
+    static void zoomCoverage(){
+        // Composed RGB crops, not screenshots from another Android phone.
+        int w=480,h=221;
+        for(int pct:new int[]{70,130}){
+            int[] scene=new int[w*h];Arrays.fill(scene,0x85bc34);
+            FarmObjects.Template crop=FarmObjects.T[0];
+            int cw=Math.round(crop.w*pct/100f),ch=Math.round(crop.h*pct/100f);
+            drawSized(scene,w,crop,282,123,cw,ch);
+            draw(scene,w,FarmObjects.T[2],170,85);
+            draw(scene,w,FarmObjects.T[3],355,80);
+            FarmObjects.Result result=FarmObjects.inspect(scene,w,h);
+            FarmObjects.Match found=result.get("wheat");
+            check(result.farm());
+            check(found!=null&&found.w==cw&&found.h==ch);
+            check(FarmObjects.harvestReady(result,found));
+            check(FarmObjects.stableAnchors(result,result,found)>=2);
+            check(FarmObjects.nextHarvest(result,java.util.Collections.emptyList())!=null);
+            int[] empty=scene.clone();for(int y=123;y<123+ch;y++)
+                Arrays.fill(empty,y*w+282,y*w+282+cw,0x85bc34);
+            FarmObjects.Result missing=FarmObjects.inspect(empty,w,h);
+            check(!FarmObjects.harvestReady(missing,found));
+        }
+    }
     static void consecutiveHarvests(){
         // Synthetic accepted transitions, not independent after-harvest game evidence.
         // Three harvested vines exhaust the first frame's capped anchor candidates.
@@ -193,6 +223,7 @@ public final class FarmObjectsTest {
         try{FarmObjects.recheck(before,w,h,old,wheat);}catch(java.util.concurrent.CancellationException expected){cancelled=true;}
         finally{Thread.interrupted();}
         check(cancelled);
+        zoomCoverage();
         consecutiveHarvests();
         System.out.println("Farm objects, current-frame local recheck, readiness, harvest outcome and fruit occlusion checks passed");
     }

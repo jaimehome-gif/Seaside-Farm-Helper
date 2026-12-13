@@ -856,8 +856,19 @@ public class FarmTapService extends AccessibilityService {
         readScreenText(rows->{
             if(token!=generation||!semanticRun)return;
             if(rows==null||lastScreen==null){
-                if(semanticReadRetries++==0){safetyMessage="Reading farm again…";updateStatus();main.postDelayed(()->semanticScan(token,previous),1200);return;}
-                halt("Read failed: "+readFailure+". No further actions.");return;
+                TransientFarmRead.Result retry=TransientFarmRead.failure(++semanticReadRetries,readFailure,
+                    SystemClock.elapsedRealtime(),semanticDeadline,inGame(),
+                    dialogWarning()||FamilyAccess.advanced());
+                if(retry.decision==TransientFarmRead.Decision.RETRY){
+                    trace("Read "+semanticReadRetries+" failed: "+readFailure+
+                        ". Retrying the same foreground image, no gesture.");
+                    safetyMessage="Screen-read hiccup. Rechecking the game without tapping…";
+                    updateStatus();
+                    main.postDelayed(()->semanticScan(token,previous),retry.delayMs);
+                    return;
+                }
+                halt("Read failed safely after "+semanticReadRetries+" read attempt(s): "+
+                    (readFailure.isEmpty()?retry.reason:readFailure)+". No further actions.");return;
             }
             semanticReadRetries=0;
             trace("Screen: "+lastScreen.kind+"; "+(screenBlockReason.isEmpty()?"OCR guard passed":screenBlockReason));
@@ -1030,9 +1041,10 @@ public class FarmTapService extends AccessibilityService {
                 @Override public void onCompleted(GestureDescription g){
                     if(token!=generation)return;
                     trace("Android completed gesture; game outcome not yet known");
+                    final VisualHarvestSequence verification=new VisualHarvestSequence(SystemClock.elapsedRealtime());
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
-                        verifyVisualOutcome(token,tapFrame,wheat,evidenceBefore,after,false,null,false);
+                        verifyVisualOutcome(token,tapFrame,wheat,evidenceBefore,after,verification,null,false);
                     }),1800);
                 }
                 @Override public void onCancelled(GestureDescription g){if(token==generation)halt("Visual harvest cancelled.");}
@@ -1111,9 +1123,10 @@ public class FarmTapService extends AccessibilityService {
             @Override public void onCompleted(GestureDescription g){
                 if(token!=generation||!semanticRun)return;
                 trace("Android completed the candidate tool drag; its farming result is not yet known.");
+                final VisualHarvestSequence verification=new VisualHarvestSequence(SystemClock.elapsedRealtime());
                 main.postDelayed(()->readScreenText(after->{
                     if(token!=generation||!semanticRun)return;
-                    verifyVisualOutcome(token,before,target,evidenceBefore,after,false,null,true);
+                    verifyVisualOutcome(token,before,target,evidenceBefore,after,verification,null,true);
                 }),1800);
             }
             @Override public void onCancelled(GestureDescription g){
@@ -1124,74 +1137,87 @@ public class FarmTapService extends AccessibilityService {
     }
 
     private void verifyVisualOutcome(int token,FarmObjects.Result before,FarmObjects.Match target,
-            ReadFrame evidenceBefore,ArrayList<MissionGoal> rows,boolean finalRead,
+            ReadFrame evidenceBefore,ArrayList<MissionGoal> rows,VisualHarvestSequence gate,
             ReadFrame firstAfter,boolean toolDragTried){
-        if(token!=generation||!semanticRun)return;
-        if(rows==null||farmObjects==null||lastScreen==null){
+        if(token!=generation||!semanticRun||gate==null)return;
+        if(rows==null||farmObjects==null||lastScreen==null||lastReadFrame==null){
             String reason=readFailure.isEmpty()?"no comparable crop image was available":readFailure;
             trace("Post-gesture read failed: "+reason);
             halt("Farm action was attempted, but its result could not be read: "+reason+". No repeat tap.");return;
         }
         if(!inGame()||FamilyAccess.advanced()||!rows.isEmpty()||!semanticTextSafe
-            ||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()
-            ||SystemClock.elapsedRealtime()>=semanticDeadline){
+                ||lastScreen.kind!=ScreenContext.Kind.UNKNOWN||dialogWarning()
+                ||SystemClock.elapsedRealtime()>=semanticDeadline){
             halt("An action was sent, but the farm view is no longer confirmed. No repeat.");return;
         }
         FarmObjects.HarvestOutcome outcome=FarmObjects.harvestOutcome(before,farmObjects,target);
-        trace((toolDragTried?"Tool drag":finalRead?"Final":"First")+
-            " post-action check for "+target.name+": "+outcome.name()+". "+outcome.message);
-        if(!outcome.changed){
-            if(!finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2){
-                // Keep a separate post-gesture frame. The original crop and
-                // first after-frame are not allowed to prove tool stability.
-                final ReadFrame first=lastReadFrame;
-                safetyMessage="Checking whether the crop changed or its harvest tool appeared…";
-                updateStatus();
-                main.postDelayed(()->readScreenText(after->
-                    verifyVisualOutcome(token,before,target,evidenceBefore,after,true,first,toolDragTried)),2000);
-                return;
-            }
+        final ReadFrame latest=lastReadFrame;
+        final VisualHarvestSequence.Decision decision=gate.observe(
+            outcome,latest.requestedAt,SystemClock.elapsedRealtime());
+        trace("Harvest observation "+gate.reads()+"/3 for "+target.name+": "+outcome.name()+
+            " → "+decision+". "+gate.reason());
+        if(decision==VisualHarvestSequence.Decision.READ_AGAIN){
+            final ReadFrame first=firstAfter==null?latest:firstAfter;
+            safetyMessage="Confirming "+target.name+" across independent game images ("+
+                gate.reads()+"/3)…";updateStatus();
+            main.postDelayed(()->{
+                if(token!=generation||!semanticRun)return;
+                readScreenText(after->verifyVisualOutcome(token,before,target,evidenceBefore,
+                    after,gate,first,toolDragTried));
+            },1700);
+            return;
+        }
+        if(decision==VisualHarvestSequence.Decision.STILL_RIPE){
             HarvestToolLocator.Candidate tool=null;
-            if(!toolDragTried&&finalRead&&target.name.equals("wheat")
-                &&evidenceBefore!=null&&firstAfter!=null&&lastReadFrame!=null
-                &&evidenceBefore.width==firstAfter.width&&firstAfter.width==lastReadFrame.width
-                &&evidenceBefore.height==firstAfter.height&&firstAfter.height==lastReadFrame.height
-                &&FarmObjects.stableAnchors(before,farmObjects,target)>=2
-                &&FarmObjects.harvestReady(farmObjects,farmObjects.nearby(
-                    target.name,target.cx(),target.cy(),3,192*6))){
-                tool=HarvestToolLocator.locate(evidenceBefore.pixels,firstAfter.pixels,lastReadFrame.pixels,
-                    lastReadFrame.width,lastReadFrame.height,target.x,target.y,target.w,target.h);
+            if(!toolDragTried&&target.name.equals("wheat")&&evidenceBefore!=null
+                &&firstAfter!=null&&evidenceBefore.width==firstAfter.width
+                &&firstAfter.width==latest.width&&evidenceBefore.height==firstAfter.height
+                &&firstAfter.height==latest.height&&FarmObjects.stableAnchors(before,farmObjects,target)>=2
+                &&FarmObjects.harvestReady(farmObjects,
+                    farmObjects.nearby(target.name,target.cx(),target.cy(),3,192*6))){
+                tool=HarvestToolLocator.locate(evidenceBefore.pixels,firstAfter.pixels,latest.pixels,
+                    latest.width,latest.height,target.x,target.y,target.w,target.h);
             }
             if(tool!=null){
-                trace("After the first tap, "+tool.report()+" Rechecking all guards before one drag.");
+                trace("Ripe crop remained after two screenshots: "+tool.report()+
+                    " Rechecking all guards before one drag.");
                 requestConfirmedToolDrag(token,before,target,evidenceBefore,tool);
                 return;
             }
-            if(finalRead&&FarmObjects.stableAnchors(before,farmObjects,target)>=2){
+            if(FarmObjects.stableAnchors(before,farmObjects,target)>=2){
                 recordHarvestPair(before,farmObjects,target,outcome);
-                recordEvidencePair(evidenceBefore,lastReadFrame,
+                recordEvidencePair(evidenceBefore,latest,
                     new EvidenceBundle.Target(target.name,target.x,target.y,target.w,target.h),
-                    "Harvest "+target.name,outcome.name()+": "+outcome.message+
-                    ". "+(toolDragTried?"Tool drag did not produce a verified harvest":
-                    "No unique stable harvest tool could be identified"));
+                    "Harvest "+target.name,"STILL_RIPE: "+gate.reason());
             }
-            halt("Harvest not confirmed for "+target.name+". "+
-                (toolDragTried?"The single tool drag did not verify a harvested crop.":
-                "A tap may open the sickle menu, but no single safe tool control was confirmed.")+
-                " No repeat. Export the farm evidence to improve this recognition.");return;
+            halt("Wheat remained ripe after two separate captures. No unique safe sickle was identified; "+
+                "no further gesture sent. Export farm evidence.");return;
         }
+        if(decision==VisualHarvestSequence.Decision.UNCERTAIN){
+            if(evidenceBefore!=null&&FarmObjects.stableAnchors(before,farmObjects,target)>=2){
+                recordEvidencePair(evidenceBefore,latest,
+                    new EvidenceBundle.Target(target.name,target.x,target.y,target.w,target.h),
+                    "Harvest "+target.name,"UNCONFIRMED: "+outcome.name()+". "+gate.reason());
+            }
+            halt("Farm action not confirmed after "+gate.reads()+" screenshot(s): "+
+                gate.reason()+". No repeat gesture sent.");return;
+        }
+        // Only two matching, locally verified post-action states authorize
+        // the next crop. This still does NOT prove an inventory gain.
         recordHarvestPair(before,farmObjects,target,outcome);
-        recordEvidencePair(evidenceBefore,lastReadFrame,
+        recordEvidencePair(evidenceBefore,latest,
             new EvidenceBundle.Target(target.name,target.x,target.y,target.w,target.h),
-            "Harvest "+target.name,outcome.name()+": "+outcome.message+
-                (toolDragTried?" after a single confirmed tool drag":" after the initial tap"));
+            "Harvest "+target.name,"TWO_FRAME_CONFIRMED: "+outcome.name()+". "+
+                gate.reason()+(toolDragTried?" after one guarded tool drag":" after initial tap"));
         visualBaseline=farmObjects;visualBaselineTarget=target;
         visualHarvested++;semanticIdle=0;
         if(watchPolicy!=null)watchPolicy.activity(SystemClock.elapsedRealtime());
         if(visualAttempts.size()>=5){
-            halt("Farm pass complete: "+visualHarvested+" local visual harvest changes. Check real inventory.");return;
+            halt("Farm pass complete: "+visualHarvested+" confirmed local visual changes. "+
+                "Check actual game inventory.");return;
         }
-        safetyMessage=visualHarvested+" visually changed plots. Looking for next verified job…";updateStatus();
+        safetyMessage=visualHarvested+" locally confirmed crop changes. Looking for next job…";
+        updateStatus();
         main.postDelayed(()->semanticScan(token,null),1000);
     }
     private void previewFarmTargets(){

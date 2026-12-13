@@ -49,7 +49,7 @@ jobs:
       - name: Run native mission parser tests
         run: |
           mkdir -p /tmp/mission-tests
-          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java app/src/main/java/com/seaside/helper/FirstLook.java tests/FirstLookTest.java app/src/main/java/com/seaside/helper/ReadyAction.java tests/ReadyActionTest.java app/src/main/java/com/seaside/helper/FarmNext.java tests/FarmNextTest.java app/src/main/java/com/seaside/helper/AutonomousJob.java tests/AutonomousJobTest.java app/src/main/java/com/seaside/helper/FreeResources.java tests/FreeResourcesTest.java app/src/main/java/com/seaside/helper/ScreenReadReport.java tests/ScreenReadReportTest.java app/src/main/java/com/seaside/helper/VisualFarm.java tests/VisualFarmTest.java app/src/main/java/com/seaside/helper/FarmObjects.java tests/FarmObjectsTest.java app/src/main/java/com/seaside/helper/HarvestToolLocator.java tests/HarvestToolLocatorTest.java app/src/main/java/com/seaside/helper/FarmSupplyChain.java tests/FarmSupplyChainTest.java tests/FarmReplayTest.java
+          javac -d /tmp/mission-tests app/src/main/java/com/seaside/helper/MissionGoal.java app/src/main/java/com/seaside/helper/MissionRows.java app/src/main/java/com/seaside/helper/ScreenContext.java tests/MissionGoalTest.java tests/MissionRowsTest.java tests/ScreenContextTest.java app/src/main/java/com/seaside/helper/ProductIcons.java tests/ProductIconsTest.java app/src/main/java/com/seaside/helper/RewardReader.java tests/RewardReaderTest.java app/src/main/java/com/seaside/helper/FarmQueue.java tests/FarmQueueTest.java app/src/main/java/com/seaside/helper/FirstLook.java tests/FirstLookTest.java app/src/main/java/com/seaside/helper/ReadyAction.java tests/ReadyActionTest.java app/src/main/java/com/seaside/helper/FarmNext.java tests/FarmNextTest.java app/src/main/java/com/seaside/helper/AutonomousJob.java tests/AutonomousJobTest.java app/src/main/java/com/seaside/helper/FreeResources.java tests/FreeResourcesTest.java app/src/main/java/com/seaside/helper/ScreenReadReport.java tests/ScreenReadReportTest.java app/src/main/java/com/seaside/helper/VisualFarm.java tests/VisualFarmTest.java app/src/main/java/com/seaside/helper/FarmObjects.java tests/FarmObjectsTest.java app/src/main/java/com/seaside/helper/HarvestToolLocator.java tests/HarvestToolLocatorTest.java app/src/main/java/com/seaside/helper/FarmSupplyChain.java tests/FarmSupplyChainTest.java app/src/main/java/com/seaside/helper/VisualHarvestSequence.java tests/VisualHarvestSequenceTest.java app/src/main/java/com/seaside/helper/TransientFarmRead.java tests/TransientFarmReadTest.java tests/FarmReplayTest.java
           java -cp /tmp/mission-tests com.seaside.helper.MissionGoalTest
           java -cp /tmp/mission-tests com.seaside.helper.MissionRowsTest
           java -cp /tmp/mission-tests com.seaside.helper.ScreenContextTest
@@ -66,6 +66,8 @@ jobs:
           java -cp /tmp/mission-tests com.seaside.helper.FarmObjectsTest
           java -cp /tmp/mission-tests com.seaside.helper.HarvestToolLocatorTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmSupplyChainTest
+          java -cp /tmp/mission-tests com.seaside.helper.VisualHarvestSequenceTest
+          java -cp /tmp/mission-tests com.seaside.helper.TransientFarmReadTest
           java -cp /tmp/mission-tests com.seaside.helper.FarmReplayTest
       - name: Test read and gesture lifecycle, trained sessions, overlays and reports
         run: |
@@ -101,9 +103,9 @@ jobs:
       - name: Verify and name unsigned staging APK
         run: |
           python3 scripts/release_apk.py inspect-unsigned --input app/build/outputs/apk/release/app-release-unsigned.apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk Seaside-Farm-Helper-3.49-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk Seaside-Farm-Helper-3.50-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: seaside-farm-helper-unsigned
-          path: Seaside-Farm-Helper-3.49-unsigned.apk
+          path: Seaside-Farm-Helper-3.50-unsigned.apk
           if-no-files-found: error

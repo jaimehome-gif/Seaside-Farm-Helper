@@ -87,7 +87,9 @@ final class FarmObjects {
     }
     private static Match search(Template t,int w,int h,int[] R,int[] G,int[] B,int cx,int cy,int radius,int limit,List<Match> hits,int strict){
         Match best=null;int bound=limit,s=w+1;
-        for(int pct:new int[]{80,90,100,110,120}){
+        // A wider but still bounded camera-zoom range. Each candidate keeps the
+        // existing strict per-pixel acceptance threshold and independent anchors.
+        for(int pct:new int[]{70,80,90,100,110,120,130}){
             int a=Math.round(t.w*pct/100f),b=Math.round(t.h*pct/100f);
             int left=w/10,right=w-w/20-a,top=h/6,bottom=h-h/12-b;
             if(radius>=0){

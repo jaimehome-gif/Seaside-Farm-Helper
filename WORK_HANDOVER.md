@@ -1,5 +1,16 @@
 # Work handover — Seaside Farm Helper
 
+## 3.50 multi-frame harvest and transient-read repair — 13 December 2026
+
+Based on verified 3.49, active branch `build/android-v2`, version **3.50 (code 65)**. The user asked to continue actual code development without weakening working features or modifying the game. Changes in this batch:
+
+- Replaced the one-shot success condition in both visual wheat and fruit harvesting with a strict `VisualHarvestSequence`. For each foreground action it requires **two separate, strictly newer, consistent crop-state results** (`SOIL_APPEARED` or `FRUIT_REDUCED`) before scheduling another farming job. First changed frame can be a transient animation and is not counted. The gate permits at most three bounded reads for a slow transition, rejects duplicate, pre-gesture, stale, future-dated, missing-frame and moved-scene evidence. A still-ripe wheat crop across two reads may offer the previously guarded, single candidate-sickle drag. After that drag, the confirmation starts afresh and the crop must change in two newer images. No gesture is retried on uncertainty; no inventory gain is claimed merely from imagery.
+- Added a `TransientFarmRead` policy for only known temporary screenshot/OCR errors. At most **two additional read-only** screenshot attempts within the original foreground deadline, with 900/1800 ms delays; no repeated tap, payment dialog bypass or session extension. Loss of game foreground, changed display geometry, warnings and opaque errors still cause an immediate stop. Existing STOP and no-background restrictions remain.
+- Expanded the existing strict farm crop template search from **80–120% to 70–130%** sample scale. Its independent pre-action recheck, strict colour threshold, full-screen clarity, two stationary landmarks and same crop-position checks are unchanged. New composed-test views at both scale edges confirm a still-ripe wheat reference; unknown scenery/crop states remain ineligible. Wider matching may cost more scanning time on the physical phone, which has not been benchmarked.
+- Added new pure-Java regression suites `VisualHarvestSequenceTest` and `TransientFarmReadTest`, plus scaled-crop replay assertions, to the existing CI workflow. Retains all prior native, dashboard, evidence, backup and signing-policy checks.
+- Game media reviewed: the user's Nov 2026 APK export is `com.funplus.familyfarm` 10.1.200 (702); its Lua scripts use encoded FFSZ wrappers and were not modified. The official game has newer versions, and the physical on-screen interface may differ from the sampled images. Real device success, planting selection, animal feeding, production and complete mission cycles remain unverified. Do not claim full autonomy without live results, and do not enable automatic in-game coin/RC/OP purchases.
+- At source checkpoint, 3.50 CI, unsigned artifact digest, final signed installer, and physical update results are **not yet verified**. Deliver a signed APK only after the exact CI run succeeds and its unsigned staging archive is signed with the existing private 3.45+ key (no new signing identity).
+
 ## 3.49 two-stage crop harvesting and resource-chain model — 12 December 2026
 
 - Based on signed 3.48 (code 63), advancing to **3.49 (code 64)** on the existing build/android-v2 branch and PR #1. Preserve all current work and saved data.
