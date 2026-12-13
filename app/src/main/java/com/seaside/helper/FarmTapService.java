@@ -29,7 +29,8 @@ public class FarmTapService extends AccessibilityService {
     private String iconReport="",rewardReport="",nextReport="";
     private int semanticReadRetries,semanticIdle,semanticVerifyRetry;
     private FarmWatchPolicy watchPolicy;
-    private boolean freeRewardMode,fallbackHarvestOnly;
+    private VisualGestureBudget visualGestureBudget;
+    private boolean freeRewardMode,fallbackHarvestOnly,textFreeVisualOnly;
     private String readFailure="",captureFailure="",lastReadReport="";
     private View hiddenReadPanel;
     private void restoreReadPanel(){if(hiddenReadPanel!=null){hiddenReadPanel.setAlpha(1f);hiddenReadPanel=null;}}
@@ -573,7 +574,7 @@ public class FarmTapService extends AccessibilityService {
         screenReadCycle=cycle;
         final Rect overlay=new Rect();
         if(panel!=null){hiddenReadPanel=panel;panel.setAlpha(0f);}
-        lastScreen=null;farmObjects=null;lastReadFrame=null;lastTrainedRead=null;iconReport="";rewardReport="";nextReport="";freeResourceReport="";semanticTextSafe=false;screenBlockReason="";semanticLines.clear();readingText=true;
+        lastScreen=null;farmObjects=null;lastReadFrame=null;lastTrainedRead=null;iconReport="";rewardReport="";nextReport="";freeResourceReport="";semanticTextSafe=false;textFreeVisualOnly=false;screenBlockReason="";semanticLines.clear();readingText=true;
         final Runnable timeout=()->finishScreenRead(request,token,cycle,callback,null,"Timed out during "+cycle.stageName());
         textWatchdog.postDelayed(timeout,25000);
         main.postDelayed(()->{
@@ -647,6 +648,24 @@ public class FarmTapService extends AccessibilityService {
                                     if(traceActive){if(sessionFirstRead==null)sessionFirstRead=lastReadFrame;sessionLatestRead=lastReadFrame;}
                                     lastReadReport=(checked!=null?checked.message:objects!=null&&!objects.found.isEmpty()?objects.message():trained?"Fresh trained farm state checked.":vision.message())+"\n"+ScreenReadReport.summary(lines,sw,sh,stats[0],stats[1]);
                                     screenBlockReason=!vision.clear?"Screenshot clarity check failed":AutonomousJob.screenBlock(observed,lines,sw,sh);
+                                    // Some graphical farm screens contain NO readable text.
+                                    // Only the no-training visual path may use an exceptionally
+                                    // strong, text-free farm image instead. Never bypass actual
+                                    // OCR words, warnings, dialogs, trained or semantic panels.
+                                    if(!trained&&vision.clear&&(screenBlockReason.equals("No usable OCR lines or too many lines")
+                                            ||screenBlockReason.equals("No readable game text"))){
+                                        FarmVisualGate.Reason visualGate=local?
+                                            FarmVisualGate.assessLocal(observed,lines,reference,checked,pixels,vw,vh,stats[0],stats[1]):
+                                            FarmVisualGate.assess(observed,lines,objects,pixels,vw,vh,stats[0],stats[1]);
+                                        if(visualGate==FarmVisualGate.Reason.STRONG_FARM){
+                                            screenBlockReason="";
+                                            textFreeVisualOnly=true;
+                                            lastReadReport+="\nNo readable text; five or more separated farm references, stable anchors and no obvious centre modal verified. Visual crop checks only.";
+                                            trace("OCR-free visual farm fallback: "+(local?"fresh local crop recheck":"full farm image"));
+                                        }else{
+                                            lastReadReport+="\nText-free visual fallback refused: "+visualGate;
+                                        }
+                                    }
                                     semanticTextSafe=screenBlockReason.isEmpty();
                                     String supply=result.isEmpty()?"":FarmSupplyChain.summary(result.get(0).item);
                                     nextReport=supply.isEmpty()?next:next+"\n"+supply;
@@ -786,6 +805,7 @@ public class FarmTapService extends AccessibilityService {
         if(running||semanticRun||capturing||readingText||recorder!=null)return;
         if(Build.VERSION.SDK_INT<30||!inGame()){halt("Open the game on Android 11 or later.");return;}
         stop();beginTrace();freeRewardMode=rewardsOnly;fallbackHarvestOnly=false;semanticRun=true;
+        visualGestureBudget=rewardsOnly?null:new VisualGestureBudget();
         long watchStart=SystemClock.elapsedRealtime();
         semanticDeadline=watchStart+FarmWatchPolicy.MAX_DURATION_MS;
         watchPolicy=rewardsOnly?null:new FarmWatchPolicy(watchStart,semanticDeadline);
@@ -878,6 +898,13 @@ public class FarmTapService extends AccessibilityService {
             }
             if(lastScreen.kind==ScreenContext.Kind.MISSION){semanticGoals.clear();semanticGoals.addAll(rows);}
             ArrayList<ReadyNode> candidates=readyNodes();
+            if(textFreeVisualOnly){
+                // Image-only confidence never authorizes a menu, reward,
+                // planting, feeding or machine click. It permits only the
+                // separately confirmed harvest matcher further below.
+                candidates.clear();
+                trace("Text-free image gate: semantic actions suppressed; visual crop checks only");
+            }
             if(!semanticTreeComplete){halt(lastReadReport+"\nGame controls could not be safely inspected. No further actions.");return;}
             if(previous!=null){
                 boolean remains=false;
@@ -905,18 +932,22 @@ public class FarmTapService extends AccessibilityService {
             if(target==null||AutonomousJob.kind(target.label)==AutonomousJob.Kind.OPEN){
                 if(!freeRewardMode&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&farmObjects!=null&&farmObjects.farm()){
                     FarmObjects.Match wheat=FarmObjects.nextHarvest(farmObjects,visualAttempts,semanticGoals,m->visualTargetClear(farmObjects,m));
-                    if(wheat!=null&&visualAttempts.size()<5){
+                    if(wheat!=null&&visualAttempts.size()<5&&visualGestureBudget!=null&&!visualGestureBudget.exhausted()){
                         if(visualBaseline!=null&&FarmObjects.stableAnchors(visualBaseline,farmObjects,visualBaselineTarget)<2){halt("Farm moved between visual jobs. Stopped.");return;}
                         trace("Selected "+wheat.name+"; RGB mean error "+(wheat.error/192.0));tryVisualHarvest(token,farmObjects,wheat);return;
                     }
-                    if(wheat==null&&visualAttempts.size()<5&&!visualPanelMoved){
+                    if(wheat==null&&visualAttempts.size()<5&&!visualPanelMoved
+                            &&visualGestureBudget!=null&&!visualGestureBudget.exhausted()){
                         FarmObjects.Match covered=FarmObjects.nextHarvest(farmObjects,visualAttempts,semanticGoals,m->visualTargetInFarm(farmObjects,m));
                         if(covered!=null&&moveControlsForTarget(token,farmObjects,covered))return;
                     }
                 }
             }
             if(target==null){
-                if(!freeRewardMode&&visualAttempts.size()>=5){halt("Five experimental visual harvest attempts used. Check actual inventory before a new session.");return;}
+                if(!freeRewardMode&&(visualAttempts.size()>=5||
+                        visualGestureBudget!=null&&visualGestureBudget.exhausted())){
+                    halt("Five physical farming gestures used (crop taps and tool drags both count). Check actual inventory before a new session.");return;
+                }
                 if(!freeRewardMode&&semanticChanges==0&&visualAttempts.isEmpty()&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
                     stop();startFamilyHelp(null,true);return;
                 }
@@ -1032,7 +1063,11 @@ public class FarmTapService extends AccessibilityService {
             if(!inGame()||dialogWarning()||FamilyAccess.advanced()||!freshActionFrame()||SystemClock.elapsedRealtime()>=semanticDeadline||overlapsPanel(point,dp(36))||x<d.x*.12f||x>d.x*.88f||y<d.y*.22f||y>d.y*.86f){halt("Visual harvest target not clear, or its latest capture expired.");return;}
             final FarmObjects.Result tapFrame=farmObjects;
             final ReadFrame evidenceBefore=lastReadFrame;
-            trace("Visual target rechecked; "+anchors+" stable landmarks; capture age "+screenReadCycle.frameAgeMillis(SystemClock.elapsedRealtime())+" ms; gesture requested for "+wheat.name);
+            int ordinal=visualAttempts.size()+1;
+            if(visualGestureBudget==null||!visualGestureBudget.reserveSelection(ordinal)){
+                halt("Five-gesture limit reached before the next crop tap. No gesture sent.");return;
+            }
+            trace("Visual target rechecked; "+anchors+" stable landmarks; capture age "+screenReadCycle.frameAgeMillis(SystemClock.elapsedRealtime())+" ms; selected gesture "+visualGestureBudget.used()+"/5 for "+wheat.name);
             visualAttempts.add(wheat);
             if(visualBaseline==null){visualBaseline=first;visualBaselineTarget=initial;}
             Path path=new Path();path.moveTo(x,y);
@@ -1116,6 +1151,11 @@ public class FarmTapService extends AccessibilityService {
             Math.round(sx)+","+Math.round(sy)+") to ripe wheat ("+Math.round(ex)+","+Math.round(ey)+").");
         // No repeated drags and no unverified multi-crop swipes. A rejected,
         // cancelled or timed-out Android gesture stops the current session.
+        if(visualGestureBudget==null||
+                !visualGestureBudget.reserveToolDrag(visualAttempts.size())){
+            halt("Physical gesture budget exhausted, or this wheat already had a tool drag. No extra gesture.");return;
+        }
+        trace("Reserved guarded tool-drag gesture "+visualGestureBudget.used()+"/5");
         Path path=new Path();path.moveTo(sx,sy);path.lineTo(ex,ey);
         GestureDescription gesture=new GestureDescription.Builder()
             .addStroke(new GestureDescription.StrokeDescription(path,0,480)).build();
@@ -1212,9 +1252,10 @@ public class FarmTapService extends AccessibilityService {
         visualBaseline=farmObjects;visualBaselineTarget=target;
         visualHarvested++;semanticIdle=0;
         if(watchPolicy!=null)watchPolicy.activity(SystemClock.elapsedRealtime());
-        if(visualAttempts.size()>=5){
-            halt("Farm pass complete: "+visualHarvested+" confirmed local visual changes. "+
-                "Check actual game inventory.");return;
+        if(visualAttempts.size()>=5||visualGestureBudget==null||visualGestureBudget.exhausted()){
+            halt("Farm pass complete: "+visualHarvested+" confirmed local visual changes after "+
+                (visualGestureBudget==null?"unknown":visualGestureBudget.used())+
+                "/5 physical gestures. Check actual game inventory.");return;
         }
         safetyMessage=visualHarvested+" locally confirmed crop changes. Looking for next job…";
         updateStatus();
@@ -2106,10 +2147,11 @@ public class FarmTapService extends AccessibilityService {
         if(trainedSession!=null){trainedSession.cancel();trainedSession=null;}
         if(surveySession!=null){surveySession.stop();surveySession=null;}
         if(watchPolicy!=null){watchPolicy.stop();watchPolicy=null;}
+        visualGestureBudget=null;
         lastTrainedRead=null;lastReadFrame=null;
         sessionFirstRead=sessionLatestRead=null;sessionGestureAttempted=false;
         visualBaseline=null;visualBaselineTarget=null;visualAttempts.clear();restoreReadPanel();
-        freeRewardMode=false;fallbackHarvestOnly=false;semanticRun=false;semanticAttempted.clear();
+        freeRewardMode=false;fallbackHarvestOnly=false;textFreeVisualOnly=false;semanticRun=false;semanticAttempted.clear();
         if(readingText&&screenReadCycle!=null){
             screenReadCycle.cancel(SystemClock.elapsedRealtime());
             saveReadReport(screenReadCycle,"Read cancelled during "+screenReadCycle.stageName());
