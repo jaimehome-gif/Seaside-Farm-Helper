@@ -1,6 +1,6 @@
 # Seaside Farm Helper — real-device acceptance
 
-Version 3.51 is a **development checkpoint** until its CI build, signed installer and certificate are verified. The last verified signed APK before this checkpoint is **3.50 (versionCode 65)**. GitHub public workflow artifacts are **unsigned staging files, not Android installers**.
+**Version 3.51 (versionCode 66) is built and privately signed.** Its 13 December 2026 CI run passed and the final APK uses the same pinned release certificate as 3.45–3.50; see WORK_HANDOVER.md for the verified SHA-256 digest and download. A real in-place update on the user's phone remains untested. Public CI artifacts are **unsigned staging files, not Android installers**.
 
 ## Safety and existing behaviour
 
@@ -10,7 +10,7 @@ The new no-training `Farm all` recognises ripe wheat/apple/pear/grape candidates
 
 ## Required device tests
 
-1. Install the newest **verified signed** release over an existing 3.45+ install, leaving Family Farm Seaside installed. Confirm version and check that saved routines survive.
+1. Install the **signed 3.51 APK** over an existing 3.45–3.50 installation, leaving Family Farm Seaside installed (3.43/3.44 debug-signed helper builds require the documented helper-only migration). Confirm version and check that saved routines survive.
 2. Open the clear main farm, grant the Android screen-reader permission as required, and use **Read screen** or **Show targets**. Verify the correct crop/landmark locations, including a farm view without readable OCR text.
 3. Tap **Farm all** once. Verify an actual crop selection, any recognised tool drag, that the original plot becomes harvested, and that the **actual game inventory increases**. A visual change alone does not count as inventory confirmation. Verify STOP cancels work immediately and no unapproved purchases occur.
 4. Repeat in varied farm/zoom positions and no-ready-crop, modal, inventory, seed shop and Android-window-loss negatives. Inspect budget diagnostics: no more than **five actual visual farming gestures** total.
