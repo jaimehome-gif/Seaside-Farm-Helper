@@ -822,7 +822,11 @@ public class FarmTapService extends AccessibilityService {
         final String label,key;final Rect bounds;
         ReadyNode(String label,Rect bounds){this.label=label;this.bounds=new Rect(bounds);key=label+"@"+bounds.flattenToString();}
     }
+    private SemanticFramePolicy.Frame semanticFrame(){
+        return SemanticFramePolicy.classify(semanticTextSafe,textFreeVisualOnly);
+    }
     private ReadyNode readyNode(AccessibilityNodeInfo node){
+        if(!SemanticFramePolicy.semanticAllowed(semanticFrame()))return null;
         if(!node.isVisibleToUser()||!node.isEnabled()||!node.isClickable()||node.isEditable()||node.getPackageName()==null||!GAME.contentEquals(node.getPackageName()))return null;
         boolean click=false;for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==AccessibilityNodeInfo.ACTION_CLICK)click=true;
         if(!click)return null;
@@ -851,7 +855,7 @@ public class FarmTapService extends AccessibilityService {
         if(incomplete)out.clear();semanticTreeComplete=!incomplete;return out;
     }
     private boolean semanticClick(ReadyNode target,int token){
-        if(!semanticRun||generation!=token||!semanticTextSafe||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
+        if(!semanticRun||generation!=token||!SemanticFramePolicy.semanticAllowed(semanticFrame())||!inGame()||dialogWarning()||SystemClock.elapsedRealtime()>=semanticDeadline||FamilyAccess.advanced())return false;
         AccessibilityNodeInfo root=activeGameRoot();if(root==null)return false;
         java.util.ArrayDeque<AccessibilityNodeInfo> queue=new java.util.ArrayDeque<>();queue.add(root);
         AccessibilityNodeInfo match=null;int count=0,matches=0;boolean incomplete=false;
@@ -865,7 +869,7 @@ public class FarmTapService extends AccessibilityService {
                     for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)queue.add(child);}
                 }finally{n.recycle();}
             }
-            if(incomplete||matches!=1||match==null||!match.refresh()||!inGame()||dialogWarning())return false;
+            if(incomplete||matches!=1||match==null||!match.refresh()||!SemanticFramePolicy.semanticAllowed(semanticFrame())||!inGame()||dialogWarning())return false;
             ReadyNode current=readyNode(match);if(current==null||!target.key.equals(current.key))return false;
             return match.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         }finally{if(match!=null)match.recycle();while(!queue.isEmpty())queue.remove().recycle();}
@@ -891,8 +895,8 @@ public class FarmTapService extends AccessibilityService {
                     (readFailure.isEmpty()?retry.reason:readFailure)+". No further actions.");return;
             }
             semanticReadRetries=0;
-            trace("Screen: "+lastScreen.kind+"; "+(screenBlockReason.isEmpty()?"OCR guard passed":screenBlockReason));
-            if(!semanticTextSafe||dialogWarning()){
+            trace("Screen: "+lastScreen.kind+"; "+(screenBlockReason.isEmpty()?(textFreeVisualOnly?"Visual-only guard passed":"OCR guard passed"):screenBlockReason));
+            if(!SemanticFramePolicy.visualAllowed(semanticFrame())||dialogWarning()){
                 String report=FirstLook.describe(lastScreen,rows,iconReport,rewardReport)+(nextReport.isEmpty()?"":"\n"+nextReport);
                 halt((screenBlockReason.isEmpty()?"Game warning detected":screenBlockReason)+"\n"+lastReadReport+"\n"+semanticChanges+" changed controls; stopped on an unverified screen. "+report+(freeResourceReport.isEmpty()?"":"\n"+freeResourceReport));return;
             }
@@ -909,7 +913,12 @@ public class FarmTapService extends AccessibilityService {
             if(previous!=null){
                 boolean remains=false;
                 for(ReadyNode n:candidates)if(previous.label.equals(n.label)&&Rect.intersects(previous.bounds,n.bounds))remains=true;
-                if(remains){
+                SemanticFramePolicy.Outcome outcome=SemanticFramePolicy.outcome(semanticFrame(),remains);
+                if(outcome==SemanticFramePolicy.Outcome.UNVERIFIED){
+                    trace("Previous labelled action unverified: readable game text was lost; no success counted");
+                    halt("Readable game text was lost after the previous action. Its result is unverified; no success counted and no further action sent.");return;
+                }
+                if(outcome==SemanticFramePolicy.Outcome.STILL_PRESENT){
                     if(semanticVerifyRetry++==0){safetyMessage="Waiting for the game to update…";updateStatus();main.postDelayed(()->semanticScan(token,previous),2200);return;}
                     halt("Ready control did not change. No repeat action sent.");return;
                 }
@@ -977,13 +986,18 @@ public class FarmTapService extends AccessibilityService {
             semanticIdle=0;
             final ReadyNode selected=target;
             final ScreenContext.Kind selectedScreen=lastScreen.kind;
+            final SemanticFramePolicy.Frame selectedFrame=semanticFrame();
             safetyMessage="Checking "+selected.label+"…";updateStatus();
             // Independently read the screen again immediately before activation.
             main.postDelayed(()->{
                 if(token!=generation||!semanticRun)return;
                 readScreenText(fresh->{
                     if(token!=generation||!semanticRun)return;
-                    if(fresh==null||lastScreen==null||lastScreen.kind!=selectedScreen||SystemClock.elapsedRealtime()>=semanticDeadline||!semanticTextSafe||!freshActionFrame()||dialogWarning()){halt("Screen changed or capture expired before action. Stopped.");return;}
+                    if(fresh==null||lastScreen==null||lastScreen.kind!=selectedScreen||SystemClock.elapsedRealtime()>=semanticDeadline||!freshActionFrame()||dialogWarning()){halt("Screen changed or capture expired before action. Stopped.");return;}
+                    if(!SemanticFramePolicy.activationAllowed(selectedFrame,semanticFrame())){
+                        trace("Labelled click cancelled: selected "+selectedFrame+", fresh "+semanticFrame());
+                        halt("The fresh screen no longer verifies this labelled control. No click sent.");return;
+                    }
                     ArrayList<ReadyNode> confirmed=readyNodes();
                     int matching=0;
                     for(ReadyNode n:confirmed)if(selected.key.equals(n.key)||Rect.intersects(n.bounds,selected.bounds))matching++;

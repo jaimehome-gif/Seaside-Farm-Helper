@@ -1,5 +1,16 @@
 # Work handover — Seaside Farm Helper
 
+
+## 3.52 text-loss transition repair — 16 December 2026
+
+**Source checkpoint; CI and signed installer pending.** Based on the verified 3.51 release at `c232c5c6d32e3624a1b8af9fb5283457148ddd5d`, version **3.52 (versionCode 67)**. The user asked for an update while continuing the automation work. The live repository and saved installer established that 3.51 was already released; an older chat checkpoint had incorrectly described it as unfinished. The exact saved 3.51 APK was recovered, its SHA-256 matched, and official Android build-tools 35 verified its retained v2/v3 signing identity.
+
+- Reproduced a source-level 3.51 transition gap: a labelled harvest/collect control could be selected on an OCR-safe frame, then clicked after a fresh read became text-free. The initial scan cleared semantic candidates in visual-only mode, but the delayed pre-action check and final click method did not enforce the same distinction. These labels can be eligible without OCR corroboration, so the old selection could survive outside the visual crop matcher and its gesture budget. No phone incident was observed.
+- Added `SemanticFramePolicy`, separating blocked, OCR-verified and visual-only frames. The selected frame and independent fresh frame must both permit labelled actions. Candidate construction, the delayed activation boundary and the final Accessibility click all apply that policy. Visual-only recognition still enters the existing independently verified crop route; its target, landmark, foreground, warning, gesture-budget and STOP checks remain.
+- Fixed related false reporting: when a post-action read loses text, an emptied candidate list must not count as a changed control. Such a result is now unverified and stops before incrementing the changed-control count or resetting the watch timer. Diagnostics distinguish OCR approval from image-only approval and record a cancelled labelled click or unverified outcome explicitly.
+- Added 41 state-transition assertions covering selected/fresh frame combinations, blocked and null frames, retained controls, missing text after a click and visual-only eligibility. Both deliberate regressions (accepting a text-free pre-action frame; treating text-free absence as success) fail the new suite. Local compilation used Java 21 with source/target 17 because this runtime lacks a full Java 17 compiler installation; exact Java 17 Android validation is required in CI.
+- **Still unverified on the phone:** successful in-place install, real harvesting and game inventory increase, replanting, animal feeding, production, mission completion and unattended repeat cycles. No new gameplay action category is enabled by this repair.
+
 ## 3.51 text-free visual farm recovery and complete gesture budgeting — 13 December 2026
 
 **Verified signed release, 13 December 2026:** Based on verified 3.50 on `build/android-v2`, released as **3.51 (versionCode 66)**. The user asked to keep going toward reliable automation; no new actual-phone farm action report was supplied.
