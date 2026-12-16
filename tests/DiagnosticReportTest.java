@@ -51,6 +51,39 @@ public final class DiagnosticReportTest {
         check(format(data).contains("Saved evidence\nLast capture pair could not be saved: IOException"), "An unavailable evidence export must have a visible reason");
         data.remove("evidenceError");
 
+        Map<String, Object> evidence = new HashMap<>();
+        evidence.put("traceSession", "current-session");
+        check(!DiagnosticReport.evidenceIsCurrent(evidence)
+                && format(evidence).contains("No saved game capture is linked to this farm session"),
+            "a session with no successful reads never claims fresh saved images");
+        evidence.put("evidenceSession", "previous-session");evidence.put("evidenceFrames", 2);
+        check(!DiagnosticReport.evidenceIsCurrent(evidence)
+                && DiagnosticReport.evidenceSummary(evidence).contains("earlier or unidentified farm session")
+                && DiagnosticReport.evidenceSummary(evidence).contains("Copy report"),
+            "previous evidence remains explicitly distinct from the current failed attempt");
+        check(DiagnosticReport.evidenceSummary(null).contains("unidentified"),
+            "legacy images without session tags are never represented as current");
+        evidence.put("evidenceSession", "current-session");evidence.put("evidenceFrames", 1);
+        check(DiagnosticReport.evidenceIsCurrent(evidence)
+                && DiagnosticReport.evidenceSummary(evidence).contains("one game screenshot")
+                && DiagnosticReport.evidenceSummary(evidence).contains("No farming action was sent")
+                && DiagnosticReport.evidenceSummary(evidence).contains("not a before/after comparison"),
+            "one-read failure has an honest usable export explanation");
+        check(!format(evidence).contains("current-session") && !format(evidence).contains("previous-session"),
+            "local correlation IDs are not included in shared reports");
+        evidence.put("traceAt", 1L);evidence.put("evidenceFrames", 2);
+        check(DiagnosticReport.evidenceIsCurrent(evidence)
+                && DiagnosticReport.evidenceSummary(evidence).contains("two game screenshots")
+                && !DiagnosticReport.evidenceSummary(evidence).contains("No farming action was sent"),
+            "pair labels survive wall-clock adjustments without assuming no action");
+        evidence.put("evidenceFrames", "1");
+        check(DiagnosticReport.evidenceSummary(evidence).contains("capture count is unavailable"),
+            "malformed capture count cannot assert a no-action single frame");
+        evidence.remove("evidenceSession");evidence.remove("evidenceFrames");
+        check(!DiagnosticReport.evidenceIsCurrent(evidence)
+                && format(evidence).contains("No saved game capture is linked"),
+            "cleared metadata cannot leave a current-evidence claim");
+
         data.put("last", 42);
         data.put("at", "bad timestamp");
         data.put("readSummary", " \u0000\r\n ");

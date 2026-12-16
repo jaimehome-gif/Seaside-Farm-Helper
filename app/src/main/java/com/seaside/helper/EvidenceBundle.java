@@ -12,7 +12,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Bounded, explicit export of one locally retained game capture pair. This class
+ * Bounded, explicit export of one locally retained game check. This class
  * does not capture, read files, retain history, open a destination or use a network.
  * The caller supplies its own app-generated PNGs only after an export is requested.
  */
@@ -74,17 +74,27 @@ final class EvidenceBundle {
         final int versionCode;
         final long exportedAtEpochMillis;
         final Target target;
+        final boolean singleObservation;
 
         Details(String appVersion, int versionCode, long exportedAtEpochMillis,
                 String action, String outcome, Target target) {
+            this(appVersion, versionCode, exportedAtEpochMillis, action, outcome, target, false);
+        }
+
+        Details(String appVersion, int versionCode, long exportedAtEpochMillis,
+                String action, String outcome, Target target, boolean singleObservation) {
             this.appVersion = requiredText(appVersion, 64, "App version");
             this.action = requiredText(action, 160, "Action");
             this.outcome = requiredText(outcome, 2048, "Outcome");
             if (versionCode <= 0 || exportedAtEpochMillis <= 0 || target == null)
                 throw new IllegalArgumentException("Missing evidence details");
+            if (singleObservation && (!action.equals("Observe farm (no gesture)")
+                    || !outcome.startsWith("NO_ACTION_SENT: ")))
+                throw new IllegalArgumentException("A single observation cannot describe an attempted action");
             this.versionCode = versionCode;
             this.exportedAtEpochMillis = exportedAtEpochMillis;
             this.target = target;
+            this.singleObservation = singleObservation;
         }
     }
 
@@ -102,17 +112,26 @@ final class EvidenceBundle {
             zip.setLevel(Deflater.BEST_SPEED);
             entry(zip, "manifest.json", manifest);
             entry(zip, "report.txt", reportBytes);
-            entry(zip, "before.png", before.png);
-            entry(zip, "after.png", after.png);
+            if (details.singleObservation) entry(zip, "capture.png", before.png);
+            else {
+                entry(zip, "before.png", before.png);
+                entry(zip, "after.png", after.png);
+            }
         }
     }
 
     /** Shared validation for the ZIP exporter and the app-private persistence codec. */
     static byte[] validate(Details details, Frame before, Frame after, String report) {
-        if (details == null || before == null || after == null || report == null)
-            throw new IllegalArgumentException("A complete capture pair and report are required");
-        if (after.requestedAtElapsedMillis <= before.requestedAtElapsedMillis)
-            throw new IllegalArgumentException("After capture must be newer than the before capture");
+        if (details == null || before == null || report == null)
+            throw new IllegalArgumentException("A game capture and report are required");
+        if (details.singleObservation) {
+            if (after != null)
+                throw new IllegalArgumentException("A single observation has no after image");
+        } else {
+            if (after == null) throw new IllegalArgumentException("A complete capture pair is required");
+            if (after.requestedAtElapsedMillis <= before.requestedAtElapsedMillis)
+                throw new IllegalArgumentException("After capture must be newer than the before capture");
+        }
         Target target = details.target;
         if ((long) target.x + target.width > before.width
                 || (long) target.y + target.height > before.height)
@@ -127,15 +146,19 @@ final class EvidenceBundle {
 
     private static String manifest(Details details, Frame before, Frame after, byte[] report) {
         Target target = details.target;
-        return "{\n  \"format\": \"seaside-farm-evidence\",\n  \"schemaVersion\": 1,\n"
+        String imageName = details.singleObservation ? "capture.png" : "before.png";
+        String images = details.singleObservation
+            ? "  \"captureMode\": \"single-observation\",\n  \"frameCount\": 1,\n  \"capture\": " + frameJson(imageName, before)
+            : "  \"before\": " + frameJson(imageName, before) + ",\n  \"after\": " + frameJson("after.png", after);
+        return "{\n  \"format\": \"seaside-farm-evidence\",\n  \"schemaVersion\": "
+            + (details.singleObservation ? 2 : 1) + ",\n"
             + "  \"app\": {\"package\": \"com.seaside.helper\", \"versionName\": " + json(details.appVersion)
             + ", \"versionCode\": " + details.versionCode + "},\n"
             + "  \"exportedAtEpochMillis\": " + details.exportedAtEpochMillis + ",\n"
             + "  \"action\": " + json(details.action) + ",\n  \"outcome\": " + json(details.outcome) + ",\n"
-            + "  \"target\": {\"kind\": " + json(target.kind) + ", \"coordinates\": \"before.png\", \"x\": "
+            + "  \"target\": {\"kind\": " + json(target.kind) + ", \"coordinates\": " + json(imageName) + ", \"x\": "
             + target.x + ", \"y\": " + target.y + ", \"width\": " + target.width + ", \"height\": "
-            + target.height + "},\n  \"before\": " + frameJson("before.png", before)
-            + ",\n  \"after\": " + frameJson("after.png", after) + ",\n"
+            + target.height + "},\n" + images + ",\n"
             + "  \"report\": {\"file\": \"report.txt\", \"encoding\": \"UTF-8\", \"bytes\": "
             + report.length + ", \"sha256\": " + json(sha256(report)) + "}\n}\n";
     }

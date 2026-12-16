@@ -23,6 +23,9 @@ final class FarmEvidenceStore {
 
     static long generation() { synchronized (LOCK) { return generation; } }
 
+    /** A new session keeps the previous record but prevents older queued writes replacing it. */
+    static long beginSession() { synchronized (LOCK) { return ++generation; } }
+
     static void save(Context context, EvidenceBundle.Details details, EvidenceBundle.Frame before,
             EvidenceBundle.Frame after, String report) throws IOException {
         save(context, details, before, after, report, generation());
@@ -31,6 +34,12 @@ final class FarmEvidenceStore {
     /** Queued saves must retain the epoch from before enqueue; clearing invalidates them. */
     static boolean save(Context context, EvidenceBundle.Details details, EvidenceBundle.Frame before,
             EvidenceBundle.Frame after, String report, long expectedGeneration) throws IOException {
+        return save(context, details, before, after, report, expectedGeneration, null);
+    }
+
+    /** Persist the UI's session association under the same lock as the verified image record. */
+    static boolean save(Context context, EvidenceBundle.Details details, EvidenceBundle.Frame before,
+            EvidenceBundle.Frame after, String report, long expectedGeneration, String sourceSession) throws IOException {
         synchronized (LOCK) { if (expectedGeneration != generation) return false; }
         byte[] encoded = EvidenceRecord.encode(details, before, after, report);
         synchronized (LOCK) {
@@ -47,12 +56,25 @@ final class FarmEvidenceStore {
                     if (!Arrays.equals(encoded, verified)) throw new IOException("Saved evidence differs from the prepared record");
                     EvidenceRecord.decode(verified);
                 }
+                android.content.SharedPreferences.Editor metadata = context.getSharedPreferences("farm-diagnostics", Context.MODE_PRIVATE).edit()
+                    .remove("evidenceError");
+                if (sourceSession == null || sourceSession.isEmpty())
+                    metadata.remove("evidenceSession").remove("evidenceFrames");
+                else metadata.putString("evidenceSession", sourceSession).putInt("evidenceFrames", details.singleObservation ? 1 : 2);
+                metadata.apply();
                 return true;
             } catch (IOException | RuntimeException ex) {
                 if (output != null) target.failWrite(output);
                 if (ex instanceof IOException) throw (IOException) ex;
                 throw new IOException("Could not retain the farm evidence", ex);
             }
+        }
+    }
+
+    static void noteFailure(Context context, long expectedGeneration, String message) {
+        synchronized (LOCK) {
+            if (expectedGeneration == generation)
+                context.getSharedPreferences("farm-diagnostics", Context.MODE_PRIVATE).edit().putString("evidenceError", message).apply();
         }
     }
 
@@ -88,6 +110,8 @@ final class FarmEvidenceStore {
                 try (InputStream remaining = target.openRead()) {
                     throw new IOException("Could not clear the recoverable farm evidence");
                 } catch (FileNotFoundException absent) { /* No recoverable record remains. */ }
+                context.getSharedPreferences("farm-diagnostics", Context.MODE_PRIVATE).edit()
+                    .remove("evidenceSession").remove("evidenceFrames").remove("evidenceError").apply();
             } catch (RuntimeException ex) { throw new IOException("Could not clear local farm evidence", ex); }
         }
     }

@@ -57,6 +57,76 @@ public final class HarvestToolLocatorTest {
         int[] noise=selected.clone();
         noise[90*W+338]^=0x00020202;
         check(find(before,selected,noise)!=null,"Tiny harmless pixel noise tolerated");
+
+        final FarmObjects.HarvestOutcome ready=FarmObjects.HarvestOutcome.CROP_UNCHANGED;
+        final FarmObjects.HarvestOutcome unknown=FarmObjects.HarvestOutcome.UNKNOWN;
+        // Reproduce the service's old three-read failure. The first image has
+        // not settled; only reads two and three contain the stable new tool.
+        int[] settledOne=selected.clone(),settledTwo=selected.clone();
+        check(find(before,before,settledTwo)==null,"The old first-image latch misses a delayed tool");
+        VisualHarvestSequence<int[]> delayed=new VisualHarvestSequence<>(100);
+        check(delayed.observe(unknown,200,210,before)==VisualHarvestSequence.Decision.READ_AGAIN,
+            "An unsettled first image permits a bounded new read");
+        check(delayed.toolFrames()==null,"One image never supplies a tool pair");
+        check(delayed.observe(ready,300,310,settledOne)==VisualHarvestSequence.Decision.READ_AGAIN,
+            "First settled crop still requires an independent image");
+        check(delayed.toolFrames()==null,"An unknown plus one settled image cannot authorize a tool");
+        check(delayed.observe(ready,400,410,settledTwo)==VisualHarvestSequence.Decision.STILL_RIPE,
+            "Two later matching crop states complete the permitted three-read sequence");
+        VisualHarvestSequence.FramePair<int[]> pair=delayed.toolFrames();
+        check(pair!=null&&pair.previous==settledOne&&pair.latest==settledTwo,
+            "The locator receives the latest two accepted images, not the initial animation");
+        check(find(before,pair.previous,pair.latest)!=null,
+            "A tool that settles after the first read is detected from both settled images");
+        delayed.observe(ready,500,510,before);
+        pair=delayed.toolFrames();
+        check(pair.previous==settledOne&&pair.latest==settledTwo,
+            "A late callback cannot replace the completed evidence pair");
+
+        VisualHarvestSequence<int[]> immediate=new VisualHarvestSequence<>(100);
+        immediate.observe(ready,200,210,settledOne);
+        check(immediate.observe(ready,300,310,settledTwo)==VisualHarvestSequence.Decision.STILL_RIPE,
+            "Ordinary two-read confirmation remains available");
+        pair=immediate.toolFrames();
+        check(pair!=null&&find(before,pair.previous,pair.latest)!=null,
+            "Immediate stable tools use the existing strict locator unchanged");
+
+        VisualHarvestSequence<int[]> vanished=new VisualHarvestSequence<>(100);
+        vanished.observe(unknown,200,210,selected);
+        vanished.observe(ready,300,310,before);
+        vanished.observe(ready,400,410,before.clone());
+        pair=vanished.toolFrames();
+        check(pair!=null&&find(before,pair.previous,pair.latest)==null,
+            "An icon seen only during the first animation is not retained as tool evidence");
+
+        VisualHarvestSequence<int[]> moving=new VisualHarvestSequence<>(100);
+        moving.observe(unknown,200,210,before);
+        moving.observe(ready,300,310,selected);
+        moving.observe(ready,400,410,tool(before,345,87,24,32));
+        pair=moving.toolFrames();
+        check(pair!=null&&find(before,pair.previous,pair.latest)==null,
+            "Two ready crop states still cannot authorize a moving tool icon");
+
+        VisualHarvestSequence<int[]> duplicate=new VisualHarvestSequence<>(100);
+        duplicate.observe(ready,200,210,selected);
+        check(duplicate.observe(ready,200,220,selected)==VisualHarvestSequence.Decision.UNCERTAIN,
+            "Duplicate capture time remains ineligible even with matching pixels");
+        check(duplicate.toolFrames()==null,"Rejected duplicate frames cannot escape as tool evidence");
+        VisualHarvestSequence<int[]> stale=new VisualHarvestSequence<>(100);
+        stale.observe(ready,200,210,selected);
+        stale.observe(ready,300,6000,selected);
+        check(stale.toolFrames()==null,"Stale frames cannot supply a tool pair");
+
+        VisualHarvestSequence<int[]> missing=new VisualHarvestSequence<>(100);
+        missing.observe(ready,200,210,null);
+        missing.observe(ready,300,310,selected);
+        check(missing.toolFrames()==null,"Missing screenshot payload cannot invent a second image");
+        VisualHarvestSequence<int[]> stopped=new VisualHarvestSequence<>(100);
+        stopped.observe(ready,200,210,selected);
+        stopped.cancel();
+        check(stopped.observe(ready,300,310,selected)==VisualHarvestSequence.Decision.UNCERTAIN,
+            "STOP prevents a pending screenshot from completing the tool sequence");
+        check(stopped.toolFrames()==null,"STOP clears retained tool evidence");
         System.out.println(checks+" strict farm-tool appearance assertions passed");
     }
 }

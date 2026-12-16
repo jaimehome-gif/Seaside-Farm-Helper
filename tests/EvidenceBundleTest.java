@@ -121,7 +121,37 @@ public final class EvidenceBundleTest {
         check(manifest.contains(hash(expectedBefore)) && manifest.contains(hash(originalAfter))
                 && manifest.contains(hash(report.getBytes(StandardCharsets.UTF_8))), "manifest hashes identify every evidence payload");
 
+        // A blocked first read is useful evidence, but it is neither a pair nor an action result.
+        EvidenceBundle.Details single = new EvidenceBundle.Details("3.53", 68, 1234567892000L,
+            "Observe farm (no gesture)", "NO_ACTION_SENT: Screenshot clarity check failed",
+            new EvidenceBundle.Target("Farm view", 0, 0, before.width, before.height), true);
+        ByteArrayOutputStream oneCapture = new ByteArrayOutputStream();
+        EvidenceBundle.write(oneCapture, single, before, null, report);
+        Map<String, byte[]> singleFiles = unpack(oneCapture.toByteArray());
+        check(singleFiles.keySet().toString().equals("[manifest.json, report.txt, capture.png]"),
+            "an early stop exports exactly one capture without a fabricated before/after pair");
+        check(Arrays.equals(singleFiles.get("capture.png"), expectedBefore),
+            "the one successful game read is retained exactly");
+        String singleManifest = new String(singleFiles.get("manifest.json"), StandardCharsets.UTF_8);
+        check(singleManifest.contains("\"schemaVersion\": 2") && singleManifest.contains("\"frameCount\": 1")
+                && singleManifest.contains("\"captureMode\": \"single-observation\""),
+            "single-frame evidence has an explicit schema and capture count");
+        check(singleManifest.contains("NO_ACTION_SENT:") && singleManifest.contains("\"coordinates\": \"capture.png\"")
+                && !singleManifest.contains("\"before\"") && !singleManifest.contains("\"after\""),
+            "single-frame metadata cannot imply an action comparison");
+        check(singleManifest.contains(hash(expectedBefore))
+                && singleManifest.contains(hash(report.getBytes(StandardCharsets.UTF_8))),
+            "single capture and its associated report retain integrity hashes");
+
         ByteArrayOutputStream rejected = new ByteArrayOutputStream();
+        invalid(() -> EvidenceBundle.write(rejected, single, before, after, report),
+            "a single observation cannot silently hide an extra after image");
+        invalid(() -> EvidenceBundle.write(rejected, single, null, null, report),
+            "a zero-read failure cannot fabricate image evidence");
+        invalid(() -> new EvidenceBundle.Details("3.53", 68, 1, "Visual harvest", "NO_ACTION_SENT: blocked", target, true),
+            "single-frame evidence cannot be marked as a harvest attempt");
+        invalid(() -> new EvidenceBundle.Details("3.53", 68, 1, "Observe farm (no gesture)", "SOIL_APPEARED", target, true),
+            "single-frame evidence cannot be marked as a verified outcome");
         invalid(() -> EvidenceBundle.write(rejected, details, before, frame(originalAfter, 1234567891000L, 999), report),
             "reversed monotonic pair rejected");
         invalid(() -> EvidenceBundle.write(rejected, details, before, before, report),

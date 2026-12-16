@@ -44,6 +44,7 @@ public class FarmTapService extends AccessibilityService {
     private View visualPreview;
     private final ArrayList<String> actionTrace=new ArrayList<>();
     private boolean traceActive;
+    private String evidenceSession="";
     private void trace(String stage){
         if(!traceActive)return;
         if(actionTrace.size()>=30)actionTrace.remove(0);
@@ -53,8 +54,11 @@ public class FarmTapService extends AccessibilityService {
     private void beginTrace(){
         actionTrace.clear();traceActive=true;
         sessionFirstRead=sessionLatestRead=null;sessionGestureAttempted=false;
+        evidenceSession=java.util.UUID.randomUUID().toString();
+        FarmEvidenceStore.beginSession();
         getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit()
-            .putLong("traceAt",System.currentTimeMillis()).putString("traceVersion",installedVersion()).apply();
+            .putLong("traceAt",System.currentTimeMillis()).putString("traceVersion",installedVersion())
+            .putString("traceSession",evidenceSession).remove("evidenceError").apply();
         trace("Started foreground farm session");
     }
     private void clearVisualPreview(){if(visualPreview!=null){try{wm.removeView(visualPreview);}catch(RuntimeException ignored){}visualPreview=null;}}
@@ -371,9 +375,10 @@ public class FarmTapService extends AccessibilityService {
     }
     private void halt(String reason){
         trace("Stopped: "+reason);diagnostic(reason);
-        if(traceActive&&!sessionGestureAttempted&&sessionFirstRead!=null&&sessionLatestRead!=null&&sessionLatestRead.requestedAt>sessionFirstRead.requestedAt){
+        if(traceActive&&!sessionGestureAttempted&&sessionFirstRead!=null){
             String outcome="NO_ACTION_SENT: "+reason;
-            recordEvidencePair(sessionFirstRead,sessionLatestRead,new EvidenceBundle.Target("Farm view",0,0,sessionFirstRead.width,sessionFirstRead.height),"Observe farm (no gesture)",outcome.substring(0,Math.min(2000,outcome.length())));
+            ReadFrame later=sessionLatestRead!=null&&sessionLatestRead.requestedAt>sessionFirstRead.requestedAt?sessionLatestRead:null;
+            recordEvidence(sessionFirstRead,later,new EvidenceBundle.Target("Farm view",0,0,sessionFirstRead.width,sessionFirstRead.height),"Observe farm (no gesture)",outcome.substring(0,Math.min(2000,outcome.length())));
         }
         stop();safetyMessage=reason;updateStatus();
     }
@@ -418,9 +423,13 @@ public class FarmTapService extends AccessibilityService {
     }
     private void refresh(){
         if(!inGame()){if(running||semanticRun||readingText)diagnostic("Game no longer active; screenshot or replay stopped");stop();removeRecorder();hidePanel();return;}
-        if(recordedRotation!=-1&&!geometryMatches()){
-            if(!geometryNotice){diagnostic("Display geometry changed; saved positions preserved");stop();removeRecorder();geometryNotice=true;}
-        }else geometryNotice=false;
+        boolean savedLayout=recordedRotation!=-1;
+        boolean savedGeometryMatches=!savedLayout||geometryMatches();
+        // A visual fallback has already rejected saved coordinates. Its own
+        // capture geometry and onConfigurationChanged still stop live rotation.
+        if(FarmEntryPolicy.stopForSavedGeometry(semanticRun,savedLayout,savedGeometryMatches,geometryNotice)){
+            diagnostic("Display geometry changed; saved positions preserved");stop();removeRecorder();geometryNotice=true;
+        }else if(savedGeometryMatches)geometryNotice=false;
         if(panel!=null&&panelAdvanced!=FamilyAccess.advanced()){stop();removeRecorder();hidePanel();compact=true;}
         if(recorder!=null&&!FamilyAccess.advanced()){stop();removeRecorder();}
         if(panel==null&&recorder==null&&!capturing)showPanel();
@@ -957,8 +966,11 @@ public class FarmTapService extends AccessibilityService {
                         visualGestureBudget!=null&&visualGestureBudget.exhausted())){
                     halt("Five physical farming gestures used (crop taps and tool drags both count). Check actual inventory before a new session.");return;
                 }
-                if(!freeRewardMode&&semanticChanges==0&&visualAttempts.isEmpty()&&candidates.isEmpty()&&lastScreen.kind==ScreenContext.Kind.UNKNOWN&&FamilyAccess.openQuickHelp(this)){
-                    stop();startFamilyHelp(null,true);return;
+                if(FarmEntryPolicy.mayTrySavedFarm(freeRewardMode,fallbackHarvestOnly,semanticChanges,
+                        visualAttempts.size(),candidates.isEmpty(),lastScreen.kind==ScreenContext.Kind.UNKNOWN)
+                        &&FamilyAccess.openQuickHelp(this)){
+                    trace("No visible job; checking the reusable saved layout within this session");
+                    startFamilyHelp(null,true);return;
                 }
                 String watchEnd="";
                 if(!freeRewardMode&&watchPolicy!=null){
@@ -1090,10 +1102,10 @@ public class FarmTapService extends AccessibilityService {
                 @Override public void onCompleted(GestureDescription g){
                     if(token!=generation)return;
                     trace("Android completed gesture; game outcome not yet known");
-                    final VisualHarvestSequence verification=new VisualHarvestSequence(SystemClock.elapsedRealtime());
+                    final VisualHarvestSequence<ReadFrame> verification=new VisualHarvestSequence<>(SystemClock.elapsedRealtime());
                     main.postDelayed(()->readScreenText(after->{
                         if(token!=generation||!semanticRun)return;
-                        verifyVisualOutcome(token,tapFrame,wheat,evidenceBefore,after,verification,null,false);
+                        verifyVisualOutcome(token,tapFrame,wheat,evidenceBefore,after,verification,false);
                     }),1800);
                 }
                 @Override public void onCancelled(GestureDescription g){if(token==generation)halt("Visual harvest cancelled.");}
@@ -1103,16 +1115,25 @@ public class FarmTapService extends AccessibilityService {
     }
     private void recordEvidencePair(ReadFrame before,ReadFrame after,EvidenceBundle.Target target,String action,String outcome){
         if(before==null||after==null||after.requestedAt<=before.requestedAt)return;
+        recordEvidence(before,after,target,action,outcome);
+    }
+    private void recordEvidence(ReadFrame before,ReadFrame after,EvidenceBundle.Target target,String action,String outcome){
+        if(before==null||evidenceSession.isEmpty())return;
         final long evidenceGeneration=FarmEvidenceStore.generation();
-        final String report=DiagnosticReport.format(installedVersion(),Build.VERSION.SDK_INT,getSharedPreferences("farm-diagnostics",MODE_PRIVATE).getAll());
+        final String capturedSession=evidenceSession;
+        final int frameCount=after==null?1:2;
+        final java.util.Map<String,Object> reportFields=new java.util.HashMap<>(getSharedPreferences("farm-diagnostics",MODE_PRIVATE).getAll());
+        reportFields.put("evidenceSession",capturedSession);reportFields.put("evidenceFrames",frameCount);
+        reportFields.remove("evidenceError");
+        final String report=DiagnosticReport.format(installedVersion(),Build.VERSION.SDK_INT,reportFields);
         final EvidenceBundle.Details details;
         try{
             android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
-            details=new EvidenceBundle.Details(info.versionName,info.versionCode,System.currentTimeMillis(),action,outcome,target);
+            details=new EvidenceBundle.Details(info.versionName,info.versionCode,System.currentTimeMillis(),action,outcome,target,after==null);
         }catch(Exception failure){return;}
         visionWorker.execute(()->{
-            try{if(FarmEvidenceStore.save(this,details,evidenceFrame(before),evidenceFrame(after),report,evidenceGeneration))getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit().remove("evidenceError").apply();}
-            catch(Exception failure){getSharedPreferences("farm-diagnostics",MODE_PRIVATE).edit().putString("evidenceError","Last capture pair could not be saved: "+failure.getClass().getSimpleName()).apply();}
+            try{FarmEvidenceStore.save(this,details,evidenceFrame(before),after==null?null:evidenceFrame(after),report,evidenceGeneration,capturedSession);}
+            catch(Exception failure){FarmEvidenceStore.noteFailure(this,evidenceGeneration,"Last farm capture could not be saved: "+failure.getClass().getSimpleName());}
         });
     }
     private EvidenceBundle.Frame evidenceFrame(ReadFrame frame) throws java.io.IOException {
@@ -1177,10 +1198,10 @@ public class FarmTapService extends AccessibilityService {
             @Override public void onCompleted(GestureDescription g){
                 if(token!=generation||!semanticRun)return;
                 trace("Android completed the candidate tool drag; its farming result is not yet known.");
-                final VisualHarvestSequence verification=new VisualHarvestSequence(SystemClock.elapsedRealtime());
+                final VisualHarvestSequence<ReadFrame> verification=new VisualHarvestSequence<>(SystemClock.elapsedRealtime());
                 main.postDelayed(()->readScreenText(after->{
                     if(token!=generation||!semanticRun)return;
-                    verifyVisualOutcome(token,before,target,evidenceBefore,after,verification,null,true);
+                    verifyVisualOutcome(token,before,target,evidenceBefore,after,verification,true);
                 }),1800);
             }
             @Override public void onCancelled(GestureDescription g){
@@ -1191,8 +1212,8 @@ public class FarmTapService extends AccessibilityService {
     }
 
     private void verifyVisualOutcome(int token,FarmObjects.Result before,FarmObjects.Match target,
-            ReadFrame evidenceBefore,ArrayList<MissionGoal> rows,VisualHarvestSequence gate,
-            ReadFrame firstAfter,boolean toolDragTried){
+            ReadFrame evidenceBefore,ArrayList<MissionGoal> rows,VisualHarvestSequence<ReadFrame> gate,
+            boolean toolDragTried){
         if(token!=generation||!semanticRun||gate==null)return;
         if(rows==null||farmObjects==null||lastScreen==null||lastReadFrame==null){
             String reason=readFailure.isEmpty()?"no comparable crop image was available":readFailure;
@@ -1207,29 +1228,31 @@ public class FarmTapService extends AccessibilityService {
         FarmObjects.HarvestOutcome outcome=FarmObjects.harvestOutcome(before,farmObjects,target);
         final ReadFrame latest=lastReadFrame;
         final VisualHarvestSequence.Decision decision=gate.observe(
-            outcome,latest.requestedAt,SystemClock.elapsedRealtime());
+            outcome,latest.requestedAt,SystemClock.elapsedRealtime(),latest);
         trace("Harvest observation "+gate.reads()+"/3 for "+target.name+": "+outcome.name()+
             " → "+decision+". "+gate.reason());
         if(decision==VisualHarvestSequence.Decision.READ_AGAIN){
-            final ReadFrame first=firstAfter==null?latest:firstAfter;
             safetyMessage="Confirming "+target.name+" across independent game images ("+
                 gate.reads()+"/3)…";updateStatus();
             main.postDelayed(()->{
                 if(token!=generation||!semanticRun)return;
                 readScreenText(after->verifyVisualOutcome(token,before,target,evidenceBefore,
-                    after,gate,first,toolDragTried));
+                    after,gate,toolDragTried));
             },1700);
             return;
         }
         if(decision==VisualHarvestSequence.Decision.STILL_RIPE){
             HarvestToolLocator.Candidate tool=null;
+            final VisualHarvestSequence.FramePair<ReadFrame> toolFrames=gate.toolFrames();
+            final ReadFrame previousAfter=toolFrames==null?null:toolFrames.previous;
             if(!toolDragTried&&target.name.equals("wheat")&&evidenceBefore!=null
-                &&firstAfter!=null&&evidenceBefore.width==firstAfter.width
-                &&firstAfter.width==latest.width&&evidenceBefore.height==firstAfter.height
-                &&firstAfter.height==latest.height&&FarmObjects.stableAnchors(before,farmObjects,target)>=2
+                &&previousAfter!=null&&toolFrames.latest==latest
+                &&evidenceBefore.width==previousAfter.width
+                &&previousAfter.width==latest.width&&evidenceBefore.height==previousAfter.height
+                &&previousAfter.height==latest.height&&FarmObjects.stableAnchors(before,farmObjects,target)>=2
                 &&FarmObjects.harvestReady(farmObjects,
                     farmObjects.nearby(target.name,target.cx(),target.cy(),3,192*6))){
-                tool=HarvestToolLocator.locate(evidenceBefore.pixels,firstAfter.pixels,latest.pixels,
+                tool=HarvestToolLocator.locate(evidenceBefore.pixels,previousAfter.pixels,latest.pixels,
                     latest.width,latest.height,target.x,target.y,target.w,target.h);
             }
             if(tool!=null){
@@ -1408,6 +1431,20 @@ public class FarmTapService extends AccessibilityService {
             halt("Saved routine not available; the current game or approved task prevents fallback.");return;
         }
         diagnostic("Normal Farm all: "+why+". Switching to safe on-screen recognition only.");
+        if(semanticRun){
+            // A failed quick-layout check belongs to the current Farm all press.
+            // Keep its deadline, idle count, trace and captured evidence intact.
+            FamilyAccess.lock();fallbackHarvestOnly=true;
+            long remaining=semanticDeadline-SystemClock.elapsedRealtime();
+            if(remaining<=0||watchPolicy==null||!watchPolicy.active()){
+                halt("Farm session time reached while checking the saved layout. No new session started.");return;
+            }
+            trace("Saved layout unavailable; continuing the same visual watch: "+why);
+            safetyMessage="Saved layout no longer matches. Continuing on-screen checks…";updateStatus();
+            final int token=generation;
+            main.postDelayed(()->semanticScan(token,null),Math.min(1000L,remaining));
+            return;
+        }
         startSimpleFarm(); // Locks advanced tools and retains all no-training action guards.
         if(semanticRun){
             fallbackHarvestOnly=true;
@@ -1424,9 +1461,11 @@ public class FarmTapService extends AccessibilityService {
     private void startFamilyHelp(MissionGoal live,boolean allowNavigation){
         if(running||capturing||readingText||recorder!=null)return;
         if(!FamilyAccess.helpReady()){halt("Open Settings once to enable Auto farm.");return;}
+        final boolean fromVisualWatch=semanticRun;
+        final long originalDeadline=fromVisualWatch?semanticDeadline:0L;
         int approved=FamilyAccess.profile();
         if(approved<0||approved>=profiles.length){halt("Choose your farm in Settings.");return;}
-        if(profile!=approved){stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
+        if(profile!=approved){if(!fromVisualWatch)stop();saveRoutines();profile=approved;for(ArrayList<PointF> a:actionPoints)a.clear();selectedAction=0;points=actionPoints.get(0);page=0;editing=false;loadRoutines();loadVisuals();loadSwipe();loadAutoAnchors();}
         if(!inGame()||Build.VERSION.SDK_INT<30||dialogWarning()){
             halt("Open the unlocked Family Farm Seaside game on Android 11+ and close any warning dialog.");return;
         }
@@ -1459,15 +1498,16 @@ public class FarmTapService extends AccessibilityService {
             }
             halt("The approved mission or coin job has no matching learned targets. No alternate actions sent.");return;
         }
-        stop();final int preview=generation;
+        if(!fromVisualWatch)stop();final int preview=generation;
         safetyMessage=mission==null?"Checking your farm jobs…":"Checking trained "+MissionGoal.verb(mission.action).toLowerCase(java.util.Locale.ROOT)+" spots for "+mission.item+"…";updateStatus();
         capture(b->{
             if(preview!=generation||!inGame()||!geometryMatches())return;
+            if(fromVisualWatch&&SystemClock.elapsedRealtime()>=originalDeadline){halt("Farm session time reached while checking saved jobs.");return;}
             if(dialogWarning()){halt("Farm view changed. Open your saved farm.");return;}
             if(!autoSceneMatches(b)){
                 if(b!=null&&mission!=null&&returnApproved&&allowNavigation){navigateToFarm(mission);return;}
                 if(FarmEntryPolicy.choose(restricted,b!=null&&!dialogWarning(),true,true,true,false)==FarmEntryPolicy.Route.VISUAL_ONLY){
-                    switchToVisualFarm("Saved landmark scene has changed; restarting with visual-only farm recognition");return;
+                    switchToVisualFarm("Saved landmark scene has changed; using on-screen farm recognition");return;
                 }
                 halt("Saved farm view did not match. No approved mission/coin or unsafe fallback was attempted.");return;
             }
@@ -1481,7 +1521,7 @@ public class FarmTapService extends AccessibilityService {
             stop();smart=true;autoPass=true;familyRun=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
             runPoints.clear();runVisuals.clear();autoActions.clear();for(int i:order){runPoints.add(seq.get(i));runVisuals.add(samples.get(i));autoActions.add(actions.get(i));}
             runningCoin=coinJob;runningMission=mission;missionReturn=returnApproved;if(mission!=null&&!coinJob)lastMission=mission;missionTapLimit=mission==null?50:mission.tapLimit();runName=coinJob?"Coin preparation":mission==null?"Auto farm":"Mission help";running=true;editing=false;index=0;completed=0;rounds=2;autoDeadline=SystemClock.elapsedRealtime()+120000;
-            if(mission==null&&!coinJob)beginTrainedSession(120000,50);
+            if(mission==null&&!coinJob&&!beginTrainedSession(120000,50,originalDeadline))return;
             int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
         });
     }
@@ -1754,18 +1794,20 @@ public class FarmTapService extends AccessibilityService {
         stop();smart=true;autoPass=true;autoHits=autoSkips=cycleHits=autoChanged=autoUnconfirmed=0;attemptedAuto.clear();
         runPoints.clear();runPoints.addAll(seq);runVisuals.clear();runVisuals.addAll(samples);autoActions.clear();autoActions.addAll(actions);
         runName="AUTO";running=true;editing=false;index=0;completed=0;rounds=autoRounds;autoDeadline=SystemClock.elapsedRealtime()+300000;
-        beginTrainedSession(autoRounds==1?120000:300000,75);
+        if(!beginTrainedSession(autoRounds==1?120000:300000,75,0L))return;
         int token=++generation;updateStatus();main.postDelayed(()->step(token),1200);
     }
-    private void beginTrainedSession(long duration,int attempts){
+    private boolean beginTrainedSession(long duration,int attempts,long originalDeadline){
         ArrayList<TrainedFarmSession.Job> jobs=new ArrayList<>();
         for(int i=0;i<runPoints.size();i++){PointF p=runPoints.get(i);jobs.add(new TrainedFarmSession.Job(i,autoActions.get(i),p.x,p.y));}
-        long now=SystemClock.elapsedRealtime();autoDeadline=now+duration;
+        long now=SystemClock.elapsedRealtime();autoDeadline=FarmEntryPolicy.trainedDeadline(now,duration,originalDeadline);
+        if(autoDeadline<=now){halt("Farm session time reached before saved jobs could start.");return false;}
         trainedSession=new TrainedFarmSession(jobs,now,autoDeadline,attempts,5000,dp(12));
         final TrainedFarmSession session=trainedSession;
-        main.postDelayed(()->{if(running&&trainedSession==session)finishTrainedRun("Session time reached");},duration);
-        beginTrace();trace("Trained queue: "+jobs.size()+" jobs; "+attempts+" attempt ceiling; "+duration/1000+" seconds");
+        main.postDelayed(()->{if(running&&trainedSession==session)finishTrainedRun("Session time reached");},autoDeadline-now);
+        beginTrace();trace("Trained queue: "+jobs.size()+" jobs; "+attempts+" attempt ceiling; "+(autoDeadline-now)/1000+" seconds");
         safetyMessage="Checking all trained job types…";
+        return true;
     }
     private boolean trainedContext(int token){
         if(!running||token!=generation||!autoPass||trainedSession==null)return false;

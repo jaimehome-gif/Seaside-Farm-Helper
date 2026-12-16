@@ -1,5 +1,20 @@
 # Work handover — Seaside Farm Helper
 
+## 3.53 harvest timing, fallback continuity and early-stop evidence — 16 December 2026
+
+Based on verified **3.52** at `36caa067f6a15e30169f020588c06a5866ee66da`, continuing on `build/android-v2` and existing PR #1. Version **3.53 (versionCode 68)**. The isolated local baseline matched all 102 tracked blobs in the current remote tree before edits; the previous working directory was left unchanged. The user asked to keep going. No new physical-phone result or farm evidence was supplied.
+
+- Reproduced a delayed-tool harvesting failure: the accepted crop sequence UNKNOWN → CROP_UNCHANGED → CROP_UNCHANGED still compared the first, unsettled screenshot with the final screenshot when locating the optional wheat tool. `VisualHarvestSequence` now retains the two latest accepted images and supplies that pair only for a settled STILL_RIPE result. The existing strict tool locator, independent pre-drag check, crop/landmark rules, foreground checks and gesture budget remain. The composed delayed-tool regression fails when the old first-image retention is restored.
+- Repaired a no-job route loop between visual Farm all and a reusable saved routine whose current geometry or landmarks no longer match. A rejected saved route must not be reopened by the next empty visual scan. The fallback continues the same user session and its remaining time rather than renewing its watch. A saved-coordinate mismatch on the next Accessibility event must not cancel this visual route; actual display-change and capture-geometry guards remain. An explicit new Farm all press can try the saved route again.
+- Added an honest export path for an early no-action stop after just one successful game read. A single captured image is identified as a single observation, without inventing an independent before/after pair or claiming a harvest. Existing paired evidence remains readable. Current-session diagnostics distinguish missing current evidence from an older saved record, which stays available as previous evidence. New sessions invalidate old queued writes; verified image persistence, session metadata and Clear use the same store lock so a finishing save cannot re-create cleared evidence labels.
+- Version, regression and evidence-format integration are part of this batch. Local and Android CI results, exact commit/artifact provenance, retained-key signing and the saved installer must be recorded below after verification. Public unsigned staging artifacts are not installers.
+
+**Acceptance still outstanding:** physical installation, actual inventory gain after harvesting, repeated crop cycles, animal feeding, production and mission completion. These source/fixture repairs do not establish full autonomy or 24/7 operation. Test a real Farm all session and export its last farm evidence if it stalls.
+
+### 3.53 local verification
+
+All 34 native test executables passed, including 222 routing, 35 tool-appearance, 34 visual-harvest sequence, 48 evidence ZIP, 41 evidence-record, 29 diagnostic-report, 323 trained-session and 68 backup assertions. Dashboard checks passed 67 assertions and all 20 release-signing tests passed. Compilation used the available Java 21 compiler with source/target 17; the release workflow must still confirm Java 17 and full Android assembly. Deliberately restoring the old frame latch, failed-route retry, renewed deadline or saved-geometry cancellation caused the respective regression to fail. Independent review found no remaining blocker in the route/lifecycle integration. No physical game or phone test was performed.
+
 
 ## 3.52 text-loss transition repair — 16 December 2026
 

@@ -42,6 +42,7 @@ public final class EvidenceRecordTest {
             "Visual harvest", "No observable change — no inventory claim", target);
         String report = "Source report\nCapture age 1400 ms.\nObserved outcome: unchanged.\n梨";
         byte[] encoded = EvidenceRecord.encode(details, before, after, report);
+        check(ByteBuffer.wrap(encoded).getInt(4) == 1, "existing pair persistence keeps the original version-one wire format");
         check(encoded.length < EvidenceRecord.MAX_RECORD_BYTES, "record fits the bounded store");
         EvidenceRecord restored = EvidenceRecord.read(new ByteArrayInputStream(encoded));
         check(restored.details.appVersion.equals("3.46") && restored.details.versionCode == 61,
@@ -73,12 +74,39 @@ public final class EvidenceRecordTest {
         byte[] copy = restored.before.pngBytes(); copy[0] = 0;
         check(restored.before.pngBytes()[0] == (byte) 137, "PNG accessor cannot mutate the saved snapshot");
 
+        EvidenceBundle.Details single = new EvidenceBundle.Details("3.53", 68, 1234567892500L,
+            "Observe farm (no gesture)", "NO_ACTION_SENT: No readable game text",
+            new EvidenceBundle.Target("Farm view", 0, 0, before.width, before.height), true);
+        byte[] one = EvidenceRecord.encode(single, before, null, report);
+        check(ByteBuffer.wrap(one).getInt(4) == 2 && one.length < encoded.length,
+            "one-read failure uses a distinct compact version-two record");
+        EvidenceRecord oneRestored = EvidenceRecord.decode(one);
+        check(oneRestored.details.singleObservation && oneRestored.after == null
+                && oneRestored.details.outcome.equals(single.outcome),
+            "single-frame storage preserves no-action status and absence of an after image");
+        check(Arrays.equals(oneRestored.before.pngBytes(), png) && oneRestored.report.equals(report),
+            "single capture and matching report survive storage together");
+        check(Arrays.equals(EvidenceRecord.encode(oneRestored.details, oneRestored.before,
+                oneRestored.after, oneRestored.report), one), "single-frame record round-trips byte for byte");
+        EvidenceBundle.Details oneLater = oneRestored.exportingAt(1234567999000L);
+        check(oneLater.singleObservation && oneLater.appVersion.equals("3.53") && oneLater.versionCode == 68,
+            "later export preserves the original single-capture type and source version");
+        ByteArrayOutputStream oneZip = new ByteArrayOutputStream();
+        EvidenceBundle.write(oneZip, oneLater, oneRestored.before, oneRestored.after, oneRestored.report);
+        check(oneZip.size() > 0, "persisted single-read evidence remains exportable");
+        invalid(() -> EvidenceRecord.encode(single, before, after, report), "extra image rejected in a single-read record");
+        invalid(() -> EvidenceRecord.encode(single, null, null, report), "zero successful reads cannot create a record");
+        invalid(() -> EvidenceRecord.decode(changedInt(one, 4, 1)), "single observation cannot be relabelled as a pair");
+        invalid(() -> EvidenceRecord.decode(changedInt(encoded, 4, 2)), "old action pair cannot be relabelled as a no-action observation");
+        byte[] damagedSingle = one.clone(); damagedSingle[damagedSingle.length / 2] ^= 4;
+        invalid(() -> EvidenceRecord.decode(damagedSingle), "single-capture corruption is detected");
+
         byte[] damaged = encoded.clone(); damaged[damaged.length / 2] ^= 4;
         invalid(() -> EvidenceRecord.decode(damaged), "silent file corruption cannot produce a misleading pair");
         invalid(() -> EvidenceRecord.decode(Arrays.copyOf(encoded, encoded.length - 1)), "truncated record rejected");
         invalid(() -> EvidenceRecord.decode(new byte[0]), "empty record rejected");
         invalid(() -> EvidenceRecord.decode(changedInt(encoded, 0, 0)), "wrong record magic rejected");
-        invalid(() -> EvidenceRecord.decode(changedInt(encoded, 4, 2)), "unknown future version rejected");
+        invalid(() -> EvidenceRecord.decode(changedInt(encoded, 4, 3)), "unknown future version rejected");
         invalid(() -> EvidenceRecord.decode(changedInt(encoded, 8, Integer.MAX_VALUE)),
             "forged string length rejected before allocation");
         invalid(() -> EvidenceRecord.decode(changedInt(encoded, 8, -1)), "negative field length rejected");

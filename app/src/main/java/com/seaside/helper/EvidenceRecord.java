@@ -17,7 +17,7 @@ import java.util.Arrays;
 /** One private binary persistence record. Public sharing uses EvidenceBundle's ZIP schema. */
 final class EvidenceRecord {
     static final int MAX_RECORD_BYTES = 5 * 1024 * 1024;
-    private static final int MAGIC = 0x53464531, VERSION = 1, DIGEST_BYTES = 32;
+    private static final int MAGIC = 0x53464531, PAIR_VERSION = 1, SINGLE_VERSION = 2, DIGEST_BYTES = 32;
     final EvidenceBundle.Details details;
     final EvidenceBundle.Frame before, after;
     final String report;
@@ -33,13 +33,14 @@ final class EvidenceRecord {
             byte[] reportBytes = EvidenceBundle.validate(details, before, after, report);
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             DataOutputStream output = new DataOutputStream(buffer);
-            output.writeInt(MAGIC); output.writeInt(VERSION);
+            output.writeInt(MAGIC); output.writeInt(details.singleObservation ? SINGLE_VERSION : PAIR_VERSION);
             text(output, details.appVersion); output.writeInt(details.versionCode);
             output.writeLong(details.exportedAtEpochMillis);
             text(output, details.action); text(output, details.outcome); text(output, details.target.kind);
             output.writeInt(details.target.x); output.writeInt(details.target.y);
             output.writeInt(details.target.width); output.writeInt(details.target.height);
-            frame(output, before); frame(output, after);
+            frame(output, before);
+            if (!details.singleObservation) frame(output, after);
             bytes(output, reportBytes); output.flush();
             byte[] body = buffer.toByteArray();
             if (body.length > MAX_RECORD_BYTES - DIGEST_BYTES)
@@ -79,7 +80,10 @@ final class EvidenceRecord {
             throw new IOException("Evidence record integrity check failed");
         try {
             DataInputStream input = new DataInputStream(new ByteArrayInputStream(record, 0, bodyLength));
-            if (input.readInt() != MAGIC || input.readInt() != VERSION)
+            if (input.readInt() != MAGIC)
+                throw new IOException("Unsupported evidence record");
+            int version = input.readInt();
+            if (version != PAIR_VERSION && version != SINGLE_VERSION)
                 throw new IOException("Unsupported evidence record");
             String appVersion = text(input, 64 * 4);
             int versionCode = input.readInt(); long recordedAt = input.readLong();
@@ -87,8 +91,8 @@ final class EvidenceRecord {
             EvidenceBundle.Target target = new EvidenceBundle.Target(kind, input.readInt(), input.readInt(),
                 input.readInt(), input.readInt());
             EvidenceBundle.Details details = new EvidenceBundle.Details(appVersion, versionCode, recordedAt,
-                action, outcome, target);
-            EvidenceBundle.Frame before = frame(input), after = frame(input);
+                action, outcome, target, version == SINGLE_VERSION);
+            EvidenceBundle.Frame before = frame(input), after = version == SINGLE_VERSION ? null : frame(input);
             String report = text(input, EvidenceBundle.MAX_REPORT_BYTES);
             if (input.available() != 0) throw new IOException("Unexpected data after evidence record");
             EvidenceBundle.validate(details, before, after, report);
@@ -98,7 +102,7 @@ final class EvidenceRecord {
 
     EvidenceBundle.Details exportingAt(long exportedAtEpochMillis) {
         return new EvidenceBundle.Details(details.appVersion, details.versionCode, exportedAtEpochMillis,
-            details.action, details.outcome, details.target);
+            details.action, details.outcome, details.target, details.singleObservation);
     }
 
     private static void frame(DataOutputStream output, EvidenceBundle.Frame frame) throws IOException {

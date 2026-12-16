@@ -5,14 +5,19 @@ package com.seaside.helper;
  * temporary animation, an unchanged crop or a delayed old frame cannot prove
  * harvesting. This policy never dispatches a gesture or checks inventory.
  */
-final class VisualHarvestSequence {
+final class VisualHarvestSequence<T> {
     enum Decision { READ_AGAIN, VERIFIED_CHANGE, STILL_RIPE, UNCERTAIN }
+    static final class FramePair<T> {
+        final T previous,latest;
+        private FramePair(T previous,T latest){this.previous=previous;this.latest=latest;}
+    }
     private static final int MAX_READS=3;
     private static final long MAX_AGE_MS=5000;
     private final long gestureAt;
     private long latestFrame;
     private int reads,changedStreak,unchangedStreak;
     private FarmObjects.HarvestOutcome previous;
+    private T previousImage,latestImage;
     private Decision terminal;
     private String explanation="Awaiting the first post-action screenshot";
 
@@ -21,12 +26,19 @@ final class VisualHarvestSequence {
         this.gestureAt=gestureAt;this.latestFrame=gestureAt;
     }
     synchronized Decision observe(FarmObjects.HarvestOutcome state,long capturedAt,long now){
+        return observe(state,capturedAt,now,null);
+    }
+    synchronized Decision observe(FarmObjects.HarvestOutcome state,long capturedAt,long now,T image){
         if(terminal!=null)return terminal;
         if(capturedAt<=gestureAt||capturedAt<=latestFrame||capturedAt>now
             ||now-capturedAt>MAX_AGE_MS){
             return fail("Post-action image was stale, duplicate, future-dated or pre-gesture");
         }
         latestFrame=capturedAt;reads++;
+        // Keep the consecutive accepted images, not the first image of a
+        // three-read sequence. An initial animation can be UNKNOWN while the
+        // following two images show the same ready crop and stable tool.
+        previousImage=latestImage;latestImage=image;
         if(state==null||state==FarmObjects.HarvestOutcome.NO_FRAME
             ||state==FarmObjects.HarvestOutcome.NOT_READY
             ||state==FarmObjects.HarvestOutcome.SCENE_CHANGED)
@@ -63,5 +75,12 @@ final class VisualHarvestSequence {
     synchronized int reads(){return reads;}
     synchronized String reason(){return explanation;}
     synchronized Decision result(){return terminal;}
-    private Decision fail(String why){explanation=why;return terminal=Decision.UNCERTAIN;}
+    synchronized FramePair<T> toolFrames(){
+        return terminal==Decision.STILL_RIPE&&previousImage!=null&&latestImage!=null
+            ?new FramePair<>(previousImage,latestImage):null;
+    }
+    private Decision fail(String why){
+        previousImage=latestImage=null;
+        explanation=why;return terminal=Decision.UNCERTAIN;
+    }
 }

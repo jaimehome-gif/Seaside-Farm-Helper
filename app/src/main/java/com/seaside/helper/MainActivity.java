@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.52");
+        title.setText("My Farm Helper 3.53");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
@@ -243,10 +243,10 @@ public class MainActivity extends Activity {
         if(p.contains("plotPair"))dialog.setNeutralButton("Last harvest",(button,which)->showLastHarvest());
         if(FarmEvidenceStore.exists(this)){
             LinearLayout evidence=new LinearLayout(this);evidence.setOrientation(LinearLayout.VERTICAL);evidence.setPadding(24,8,24,8);
-            TextView explanation=new TextView(this);explanation.setText("The latest saved farm check includes two game images and its report. Export it to share what the helper saw. Nothing is uploaded automatically.");evidence.addView(explanation);
-            Button export=new Button(this);export.setText("Export farm evidence");export.setOnClickListener(v->chooseEvidenceExport());evidence.addView(export);
+            TextView explanation=new TextView(this);explanation.setText(DiagnosticReport.evidenceSummary(p.getAll())+" Nothing is uploaded automatically.");evidence.addView(explanation);
+            Button export=new Button(this);export.setText(DiagnosticReport.evidenceIsCurrent(p.getAll())?"Export farm evidence":"Export previous evidence");export.setOnClickListener(v->chooseEvidenceExport());evidence.addView(export);
             Button clear=new Button(this);clear.setText("Clear saved images");clear.setOnClickListener(v->{
-                try{FarmEvidenceStore.clear(this);p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").remove("plotOutcome").remove("plotVersion").remove("evidenceError").apply();export.setEnabled(false);clear.setEnabled(false);note("Saved game images cleared.");}
+                try{FarmEvidenceStore.clear(this);p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").remove("plotOutcome").remove("plotVersion").apply();export.setEnabled(false);clear.setEnabled(false);note("Saved game images cleared.");}
                 catch(Exception failure){note("Saved images could not be cleared. Try again.");}
             });evidence.addView(clear);dialog.setView(evidence);
         }
@@ -254,7 +254,7 @@ public class MainActivity extends Activity {
     }
     private void chooseEvidenceExport(){
         if(exportingEvidence)return;
-        if(!FarmEvidenceStore.exists(this)){note("No comparable action images are saved yet. Run Farm all first.");return;}
+        if(!FarmEvidenceStore.exists(this)){note("No farm images are saved yet. Run Farm all first.");return;}
         Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.addCategory(Intent.CATEGORY_OPENABLE);save.setType("application/zip");
         save.putExtra(Intent.EXTRA_TITLE,"Seaside-Farm-Evidence-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())+".zip");
         try{startActivityForResult(save,45);}catch(RuntimeException failure){note("No file picker is available for the evidence export.");}
@@ -286,7 +286,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Done",null);
         if(FamilyAccess.advanced())dialog.setNeutralButton("Clear pictures",(dlg,which)->{
             if(FamilyAccess.advanced()){
-                try{FarmEvidenceStore.clear(this);p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").remove("plotOutcome").remove("plotVersion").remove("evidenceError").apply();}
+                try{FarmEvidenceStore.clear(this);p.edit().remove("plotPair").remove("plotName").remove("plotAt").remove("plotChanged").remove("plotOutcome").remove("plotVersion").apply();}
                 catch(Exception failure){note("Saved images could not be cleared. Try again.");}
             }
         });
@@ -492,7 +492,7 @@ public class MainActivity extends Activity {
         }catch(RuntimeException e){endBackupWork();note("Restore recovery is incomplete. Keep tap controls disabled and reopen the helper.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.52 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.53 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
