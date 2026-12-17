@@ -1,6 +1,6 @@
 # Seaside Farm Helper — real-device acceptance
 
-**Version 3.54 (versionCode 69) implementation is prepared.** The completed release, when available, is recorded with source, Android CI, checksum and retained-key signing in WORK_HANDOVER.md. Physical installation and gameplay remain untested in this environment. Public CI artifacts are unsigned staging files, not Android installers.
+**Version 3.54 (versionCode 69) is built, privately signed and verified.** Its Java 17/Android build and all automated checks passed on 17 December 2026. The exact artifact, retained-key signing, checksum and saved installer are recorded in WORK_HANDOVER.md. Physical installation and gameplay remain untested in this environment. Public CI artifacts are unsigned staging files, not Android installers.
 
 ## What changed
 

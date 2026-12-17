@@ -1,8 +1,8 @@
 # Seaside Farm Helper
 
-## Current development build: 3.54
+## Current build: 3.54
 
-The 3.54 implementation adds sustained foreground assistance, repeated approved trained jobs, pause/resume, visible service readiness and retained overdue reminders. The release record and build provenance are in [WORK_HANDOVER.md](WORK_HANDOVER.md). A signed installer is ready only when that record confirms successful Android CI and retained-key signing.
+The signed **3.54** installer passed its Java 17/Android build, automated checks, retained-key signing and final verification on **17 December 2026**. It adds sustained foreground assistance, repeated approved trained jobs, pause/resume, visible service readiness and retained overdue reminders. The release record, checksum and saved installer are in [WORK_HANDOVER.md](WORK_HANDOVER.md).
 
 Actual phone installation, inventory gain, complete crop/animal/production cycles and 24-hour device operation still need [device acceptance](REAL_DEVICE_ACCEPTANCE.md). Automated tests establish code behavior, not real game rewards or universal compatibility.
 
