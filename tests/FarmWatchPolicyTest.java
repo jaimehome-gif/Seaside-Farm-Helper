@@ -38,6 +38,24 @@ public final class FarmWatchPolicyTest {
         check(threw,"Reject negative clock start");
         threw=false;try{new FarmWatchPolicy(10,10);}catch(IllegalArgumentException expected){threw=true;}
         check(threw,"Reject empty duration");
+
+        FarmWatchPolicy continuous=FarmWatchPolicy.continuous(0,86_400_000L);
+        check(continuous.empty(1).delayMs==5000,"Continuous watch begins at five seconds");
+        check(continuous.empty(5001).delayMs==5000,"Second continuous wait remains responsive");
+        check(continuous.empty(10001).delayMs==15000,"Continuous wait backs off to fifteen seconds");
+        continuous.empty(25001);continuous.empty(40001);
+        check(continuous.empty(55001).delayMs==30000,"Longer idle period uses thirty seconds");
+        continuous.empty(85001);continuous.empty(115001);continuous.empty(145001);continuous.empty(175001);
+        check(continuous.empty(205001).delayMs==60000,"Sustained idle watch uses at most one read per minute");
+        for(int i=0;i<100;i++)check(continuous.empty(265001+i*60000L).reason==FarmWatchPolicy.Reason.WAIT,"Continuous idle watch has no old 24-scan stop "+i);
+        continuous.activity(7_000_000L);
+        check(continuous.empty(7_000_001L).delayMs==5000,"Verified work makes watch responsive without a new session");
+        check(continuous.empty(86_399_999L).delayMs==1,"Continuous scheduling stops at original deadline");
+        check(continuous.empty(86_400_000L).reason==FarmWatchPolicy.Reason.TIME_LIMIT,"24-hour deadline is final");
+        threw=false;try{FarmWatchPolicy.continuous(0,86_400_001L);}catch(IllegalArgumentException expected){threw=true;}
+        check(threw,"Continuous watch cannot exceed 24 hours");
+        FarmWatchPolicy continuousStop=FarmWatchPolicy.continuous(0,86_400_000L);
+        continuousStop.stop();check(continuousStop.empty(1).reason==FarmWatchPolicy.Reason.STOPPED,"STOP remains final for continuous watch");
         System.out.println(checks+" foreground farm watch assertions passed");
     }
 }

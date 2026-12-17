@@ -8,6 +8,7 @@ package com.seaside.helper;
  */
 final class FarmWatchPolicy {
     static final long MAX_DURATION_MS=180_000L;
+    static final long MAX_CONTINUOUS_DURATION_MS=86_400_000L;
     static final int MAX_IDLE_SCANS=24;
 
     enum Reason { WAIT, TIME_LIMIT, SCAN_LIMIT, STOPPED, INVALID_CLOCK }
@@ -21,20 +22,29 @@ final class FarmWatchPolicy {
     }
 
     private final long start,deadline;
+    private final boolean continuous;
     private long lastNow;
     private int idleScans;
     private Reason terminal;
 
     FarmWatchPolicy(long start,long deadline) {
-        if(start<0||deadline<=start||deadline-start>MAX_DURATION_MS)
+        this(start,deadline,false);
+    }
+
+    static FarmWatchPolicy continuous(long start,long deadline){return new FarmWatchPolicy(start,deadline,true);}
+
+    private FarmWatchPolicy(long start,long deadline,boolean continuous) {
+        if(start<0||deadline<=start||deadline-start>(continuous?MAX_CONTINUOUS_DURATION_MS:MAX_DURATION_MS))
             throw new IllegalArgumentException("Foreground watch duration must be bounded");
-        this.start=start;this.deadline=deadline;this.lastNow=start;
+        this.start=start;this.deadline=deadline;this.lastNow=start;this.continuous=continuous;
     }
 
     Decision empty(long now) {
         if(!advance(now))return terminal(now);
-        if(++idleScans>=MAX_IDLE_SCANS){terminal=Reason.SCAN_LIMIT;return terminal(now);}
-        long delay=idleScans<=2?2500L:idleScans<=5?4500L:idleScans<=10?7000L:10000L;
+        if(idleScans<Integer.MAX_VALUE)idleScans++;
+        if(!continuous&&idleScans>=MAX_IDLE_SCANS){terminal=Reason.SCAN_LIMIT;return terminal(now);}
+        long delay=continuous?(idleScans<=2?5000L:idleScans<=5?15000L:idleScans<=10?30000L:60000L)
+            :(idleScans<=2?2500L:idleScans<=5?4500L:idleScans<=10?7000L:10000L);
         long remaining=deadline-now;
         return new Decision(Reason.WAIT,idleScans,Math.min(delay,remaining),remaining);
     }

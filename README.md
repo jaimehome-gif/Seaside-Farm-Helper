@@ -1,24 +1,37 @@
 # Seaside Farm Helper
 
-## Current build: 3.53
+## Current development build: 3.54
 
-The signed 3.53 installer is recorded in [WORK_HANDOVER.md](WORK_HANDOVER.md). Its Java 17/Android build and automated checks passed on 16 December 2026. This update repairs repeated fallback to an outdated saved farm layout, uses the latest settled images for the experimental wheat-tool check, and provides clearly labelled single-image reports for early no-action stops. Older saved evidence stays available with a previous-session label.
+The 3.54 implementation adds sustained foreground assistance, repeated approved trained jobs, pause/resume, visible service readiness and retained overdue reminders. The release record and build provenance are in [WORK_HANDOVER.md](WORK_HANDOVER.md). A signed installer is ready only when that record confirms successful Android CI and retained-key signing.
 
-Actual phone installation, inventory gain and complete unattended farming cycles still need [device acceptance](REAL_DEVICE_ACCEPTANCE.md). Use the signed installer in the release record; GitHub's unsigned staging artifact is not an installable release.
+Actual phone installation, inventory gain, complete crop/animal/production cycles and 24-hour device operation still need [device acceptance](REAL_DEVICE_ACCEPTANCE.md). Automated tests establish code behavior, not real game rewards or universal compatibility.
 
-Unofficial Android companion for Family Farm Seaside. Offline planner and optional visible, user-recorded tap sequences. No root, game modification, network permissions or account access. External automation may violate game rules. Never record purchase buttons. Disable the Accessibility service when not needed.
+Unofficial Android companion for Family Farm Seaside. The helper works locally, without an INTERNET permission, account access, root or game modification. Android 8+ supports its planner and reminders; Android 11+ is required for screenshot-based farm assistance. Android Accessibility permission must be enabled manually.
 
-Install the verified signed release APK supplied with the release record. Starting with 3.45, GitHub Actions artifacts are **unsigned staging builds**, which must be signed with the retained release identity before installation; see [RELEASE_SIGNING.md](RELEASE_SIGNING.md). Local debug APKs use a different development identity. Android 8 or later supports the planner; screenshot-based farm assistance requires Android 11 or later. Install the helper separately from the game. Timers sound only while the planner is active.
+## Start Farm all
 
-Existing 3.43/3.44 CI APKs used different temporary debug certificates, so moving to the stable 3.45 identity requires replacing the helper installation. Export the old helper's supported data first and leave Family Farm Seaside installed. Old backups omit learned image samples; backups created in 3.45 also preserve validated learned layouts and icon examples. Review restored layouts in their original orientation before enabling tap controls.
+The home screen reports whether the game is installed, the Android permission is enabled, and the service is actually connected. **Start Farm all** queues a user-requested start and opens the game. **Return to farm** continues an already-active request without replacing its session. **STOP** is available without unlocking Settings.
 
+A normal Farm all request can watch the visible, unlocked game for up to **24 hours**. It slows its read-only checks when there is nothing ready. Leaving the game or locking the screen pauses a clean session. Returning to the same view requires fresh checks and retains the original deadline, action history and approved jobs. An interrupted action, uncertain result, changed layout, service loss or exhausted budget requires review. The helper does not start farming automatically after boot or service recreation, and it does not keep the separately running game awake.
 
-## Automation in 3.46
+### Repeating trained jobs
 
-The trained AUTO queue retains separate Harvest, Collect, Plant, Feed and Restock jobs at the same place, rotates fairly between enabled types, and waits for unfinished jobs within the selected two- or five-minute session. It checks current OCR, two learned landmarks and the target before every attempt. An attempted job is never retried in the same session, contradictory learned phases stop the run, and an unconfirmed production result requires reviewing the game. Ordinary approved Farm all has a two-minute/50-attempt ceiling; advanced AUTO has a 75-attempt ceiling. Production must already have been explicitly enabled and trained.
+Record and learn Harvest, Collect and any desired already-stocked single-tap Plant, Feed or Restock jobs. Train two distinct farm landmarks. In **Farm setup**, approve the desired farm and production types, and optionally select **Remember these approved jobs on this farm**.
 
-The existing no-training visual harvest path now checks the selected crop and its landmarks locally on a fresh screenshot immediately before tapping. The five-tap and three-minute limits remain. Gesture callbacks and session expiry have independent timeouts, and STOP cancels pending work. Game progress still needs confirmation in the inventory.
+The remembered permission binds the exact farm, saved layout, learned images, landmarks and selected production types. Old remembered harvest/collect approvals remain harvest/collect only. Changed layouts require fresh approval; restoring a backup clears remembered approval.
 
-After a comparable farm action, or a no-action session with two successful reads, **Last farm report → Export farm evidence** saves the latest game images, outcome and matching report in a ZIP. It preserves the version and timing of the original capture. Nothing is uploaded automatically; **Clear saved images** removes local pictures and cancels older queued saves. See [the evidence format](EVIDENCE_FORMAT.md), [perception replay results](PERCEPTION_EVIDENCE.md) and [actual device acceptance](REAL_DEVICE_ACCEPTANCE.md).
+For each attempt the helper checks the foreground game, display, landmarks, OCR warnings, target and overlay. It requires an independent pre-action screenshot. A job can be attempted again only after the previous action has two consistent changed post-action images and two later independent readiness images. A final independent check is still required before the next tap. Unchanged harvesting/collection is blocked for the remainder of that session; unconfirmed production or unavailable verification ends assistance for review. Visual change is not inventory confirmation.
 
-3.46 uses the same retained signing identity as 3.45 and a higher Android version code. Install the signed release over 3.45. The older temporary-key migration note above applies only to those older installations.
+The recurring queue permits up to **5,000 attempted gestures in one duty session**, with at most **75 attempts in any five-minute window**. Reaching the rolling limit waits; it does not erase attempts. The legacy advanced AUTO control remains a separate two- or five-minute, one-attempt-per-job tool with its existing 75-attempt cap.
+
+### Farming without a saved layout
+
+The existing visual route can inspect ripe wheat, apple, pear and grape candidates and wait longer for a recognisable ready farm. It keeps its **five actual gesture limit**, attempted-target history and existing independent crop/landmark checks. The optional wheat sickle drag remains experimental. It does not invent planting, feeding, menu navigation or ingredient purchases from unfamiliar screens. When its limited evidence or action budget runs out, it asks for review.
+
+## Reminders, reports and data
+
+Native reminders use Android notifications; delivery may be delayed by Android. A due reminder stays saved when notifications are disabled, its channel is blocked, permission is absent or submission fails. The helper shows overdue reminders and retries delivery when reopened. Planner-page timers remain local to the active planner. Neither type launches background gameplay.
+
+**Last farm report → Export farm evidence** saves local evidence only at the user's request. A single-image report documents an early stop; paired images can document a visual comparison. Reports retain the original version and timing, and older records are labelled as previous-session evidence. **Clear saved images** removes local pictures and cancels older queued saves. See [the evidence format](EVIDENCE_FORMAT.md), [perception replay results](PERCEPTION_EVIDENCE.md) and [actual device acceptance](REAL_DEVICE_ACCEPTANCE.md).
+
+Install the verified signed release APK supplied with the release record. GitHub Actions artifacts are **unsigned staging builds**, not installers; see [RELEASE_SIGNING.md](RELEASE_SIGNING.md). The retained release identity supports updates over 3.45–3.53 without replacing helper data, subject to actual device acceptance. The old 3.43/3.44 CI APKs used different temporary certificates and require the documented helper-only migration. Export supported helper data first and leave Family Farm Seaside installed. Backup import never imports PINs, remembered approval or active assistance intent.

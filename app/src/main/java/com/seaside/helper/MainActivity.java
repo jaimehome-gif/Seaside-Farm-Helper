@@ -13,12 +13,14 @@ import android.graphics.Color;
 public class MainActivity extends Activity {
     private WebView web;
     private TextView permissionStatus;
-    private Button settingsButton, grownUpButton, approveButton, namesButton, toolsButton;
+    private Button settingsButton, grownUpButton, approveButton, namesButton, toolsButton, launchButton, stopButton, remindersButton;
     private TextView setupInfo;
     private boolean lastAdvanced=false;
     private boolean exportingEvidence=false;
+    private boolean gameAvailable,permissionEnabled;
+    private int reminderTicks;
     private final android.os.Handler familyClock=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable familyTick=new Runnable(){public void run(){if(lastAdvanced!=FamilyAccess.advanced())refreshFamily();familyClock.postDelayed(this,1000);}};
+    private final Runnable familyTick=new Runnable(){public void run(){if(lastAdvanced!=FamilyAccess.advanced())refreshFamily();else refreshReadiness();if(++reminderTicks>=30){reminderTicks=0;refreshReminderStatus();}familyClock.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
@@ -30,21 +32,20 @@ public class MainActivity extends Activity {
         });
         root.setBackgroundColor(Color.rgb(237,243,237));
         TextView title = new TextView(this);
-        title.setText("My Farm Helper 3.53");
+        title.setText("My Farm Helper 3.54");
         title.setTextSize(20); title.setTextColor(Color.rgb(23,61,50));
         root.addView(title);
         TextView info = new TextView(this);setupInfo=info;
-        info.setText("Open the game and tap Farm all. Experimental automatic mode uses verified game controls, including explicitly free stocked jobs. Tap Free rewards for earned resources first. Exchanges and gift codes require manual review. STOP ends the session. Purchases are excluded. External automation may violate game rules.");
+        info.setText("Start Farm all opens the game and checks the current farm. Remembered, approved training can watch ready jobs for up to 24 hours while the game is visible and unlocked. Without training, the visual helper keeps its short action limit. Screen lock or another app pauses help; a changed or uncertain screen needs your review. STOP ends the session. Purchases are excluded. External automation may violate game rules.");
         root.addView(info);
         permissionStatus = new TextView(this); permissionStatus.setTextSize(14); root.addView(permissionStatus);
-        settingsButton = new Button(this); settingsButton.setText("Enable tap controls");
-        settingsButton.setOnClickListener(v -> new android.app.AlertDialog.Builder(this).setTitle("Android permission").setMessage("Android requires you to enable Farm Helper accessibility yourself. This lets the helper read the game screen and perform separately configured farming actions. You can turn it off at any time.").setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show()); root.addView(settingsButton);
-        Button launch = new Button(this); launch.setText("Play game");launch.setTextSize(19);launch.setMinimumHeight((int)(56*getResources().getDisplayMetrics().density));
-        launch.setOnClickListener(v -> {
-            Intent game = getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
-            if (game == null) Toast.makeText(this,"Family Farm Seaside is not installed",Toast.LENGTH_LONG).show();
-            else startActivity(game);
-        }); root.addView(launch);
+        settingsButton = new Button(this); settingsButton.setText("Enable farming help");
+        settingsButton.setOnClickListener(v -> openTapSettings()); root.addView(settingsButton);
+        launchButton = new Button(this); launchButton.setText("Play game");launchButton.setTextSize(19);launchButton.setMinimumHeight((int)(56*getResources().getDisplayMetrics().density));
+        launchButton.setOnClickListener(v -> openFarm());root.addView(launchButton);
+        stopButton=new Button(this);stopButton.setText("STOP farming help");stopButton.setTextColor(Color.rgb(150,25,25));
+        stopButton.setOnClickListener(v->{FarmTapService.requestStop();refreshReadiness();});root.addView(stopButton);
+        remindersButton=new Button(this);remindersButton.setVisibility(android.view.View.GONE);remindersButton.setOnClickListener(v->manageReminders());root.addView(remindersButton);
         Button diagnosticButton=new Button(this);diagnosticButton.setText("Last farm report");
         diagnosticButton.setOnClickListener(v->showDiagnostic());root.addView(diagnosticButton);
         grownUpButton=new Button(this);grownUpButton.setText("Settings");grownUpButton.setOnClickListener(v->{if(FamilyAccess.advanced()){FamilyAccess.lock();refreshFamily();}else askPin();});root.addView(grownUpButton);
@@ -83,7 +84,7 @@ public class MainActivity extends Activity {
         });
         root.addView(web,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         setContentView(root);root.requestApplyInsets();
-        web.loadUrl("file:///android_asset/helper.html");refreshFamily();familyClock.postDelayed(familyTick,1000);
+        web.loadUrl("file:///android_asset/helper.html");refreshFamily();
     }
     private void refreshFamily(){
         boolean advanced=FamilyAccess.advanced();lastAdvanced=advanced;
@@ -91,8 +92,49 @@ public class MainActivity extends Activity {
         grownUpButton.setText(advanced?"Lock Settings":"Settings");
         int visibility=advanced?android.view.View.VISIBLE:android.view.View.GONE;
         for(android.view.View v:new android.view.View[]{setupInfo,approveButton,namesButton,toolsButton})if(v!=null)v.setVisibility(visibility);
-        boolean enabled=tapServiceEnabled();settingsButton.setVisibility(advanced||!enabled?android.view.View.VISIBLE:android.view.View.GONE);permissionStatus.setVisibility(advanced||!enabled?android.view.View.VISIBLE:android.view.View.GONE);
+        gameAvailable=gameIntent()!=null;permissionEnabled=tapServiceEnabled();refreshReadiness();
         if(web!=null)web.evaluateJavascript("if(typeof setFamilyView==='function')setFamilyView("+(!advanced)+")",null);
+    }
+    private Intent gameIntent(){
+        try{return getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);}catch(RuntimeException unavailable){return null;}
+    }
+    private HelperReadiness readiness(){
+        int sdk=android.os.Build.VERSION.SDK_INT;
+        if(sdk<30)return HelperReadiness.evaluate(sdk,gameAvailable,false,false,false,"");
+        return HelperReadiness.evaluate(sdk,gameAvailable,permissionEnabled,FarmTapService.isConnected(),FarmTapService.assistanceActive(),FarmTapService.assistanceStatus());
+    }
+    private void refreshReadiness(){
+        if(permissionStatus==null||launchButton==null)return;
+        HelperReadiness ready=readiness();
+        if(!ready.message.contentEquals(permissionStatus.getText()))permissionStatus.setText(ready.message);
+        permissionStatus.setVisibility(android.view.View.VISIBLE);
+        permissionStatus.setTextColor(ready.state==HelperReadiness.State.READY||ready.state==HelperReadiness.State.ACTIVE?Color.rgb(22,105,55):Color.rgb(135,70,20));
+        if(!ready.primaryLabel.contentEquals(launchButton.getText()))launchButton.setText(ready.primaryLabel);
+        launchButton.setEnabled(ready.canOpenGame);
+        settingsButton.setText(ready.state==HelperReadiness.State.DISCONNECTED?"Reconnect farming help":permissionEnabled?"Manage helper access":"Enable farming help");
+        settingsButton.setVisibility(ready.showPermission||(FamilyAccess.advanced()&&android.os.Build.VERSION.SDK_INT>=30)?android.view.View.VISIBLE:android.view.View.GONE);
+        stopButton.setVisibility(android.os.Build.VERSION.SDK_INT>=30&&FarmTapService.assistanceActive()?android.view.View.VISIBLE:android.view.View.GONE);
+    }
+    private void openTapSettings(){
+        if(android.os.Build.VERSION.SDK_INT<30){note("Automatic screen checks require Android 11 or later. Your planner and reminders still work.");return;}
+        String message=permissionEnabled&&!FarmTapService.isConnected()?"Android has the permission enabled, but the helper is not connected. In Accessibility settings, turn Seaside Farm Helper off and on, then return here.":"Android requires you to enable Seaside Farm Helper accessibility yourself. After you start help, it reads visible game labels and local screenshots to check farming gestures. Saved evidence stays on this device unless you export it. The helper pauses outside the game or on a locked screen. STOP cancels the session. You can disable access at any time.";
+        new android.app.AlertDialog.Builder(this).setTitle("Android Accessibility access").setMessage(message).setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->{
+            try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}catch(RuntimeException unavailable){note("Open Android Settings, then Accessibility, then Seaside Farm Helper.");}
+        }).show();
+    }
+    private void openFarm(){
+        Intent game=gameIntent();gameAvailable=game!=null;permissionEnabled=tapServiceEnabled();
+        HelperReadiness ready=readiness();refreshReadiness();
+        if(game==null){note("Family Farm Seaside is not installed or is disabled.");return;}
+        boolean requested=false;
+        if(ready.canStart){requested=FarmTapService.requestFarmStart();if(!requested){refreshFamily();note(FarmTapService.isConnected()?"Finish the current screen check or close Setup, then start Farm all again.":"The helper is not connected yet. Reopen Accessibility settings if it does not reconnect.");return;}}
+        try{startActivity(game);}catch(RuntimeException unavailable){if(requested)FarmTapService.requestStop();refreshFamily();note("The game could not be opened. Open Family Farm Seaside from your home screen.");}
+    }
+    private void refreshReminderStatus(){
+        if(remindersButton==null)return;
+        int due=0;long now=System.currentTimeMillis();for(ReminderReceiver.Entry entry:ReminderReceiver.entries(this))if(ReminderPolicy.isDue(entry.due,now))due++;
+        remindersButton.setText(due==1?"1 reminder ready · tap to review":due+" reminders ready · tap to review");
+        remindersButton.setVisibility(due>0?android.view.View.VISIBLE:android.view.View.GONE);
     }
     private void askPin(){
         final boolean create=!FamilyAccess.hasPin(this);
@@ -199,19 +241,21 @@ public class MainActivity extends Activity {
     }
     private void approveFamilyHelp(){
         if(!FamilyAccess.advanced())return;
+        if(android.os.Build.VERSION.SDK_INT<30){note("Automatic screen checks require Android 11 or later. The planner and reminders still work.");return;}
         if(!tapServiceEnabled()){note("Enable tap controls and train the farm first.");return;}
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
-        TextView text=new TextView(this);text.setText("Choose a farm and optionally approve all trained, already-stocked jobs in one go. Harvest and Collect are included. Auto farm rotates between ready jobs across the approved types and waits briefly for unfinished jobs. A normal Farm all session lasts up to two minutes and 50 attempts. Stay nearby; no purchases or reward claiming. Visual checks are not proof of success.");fields.addView(text);
+        TextView text=new TextView(this);text.setText("Choose this farm's trained jobs. Harvest and Collect are included; Plant, Feed and Restock need the approvals below and supplies already in stock. Remembered approvals apply only to this saved layout. Changing its training needs fresh approval. Farm all can watch approved trained jobs for up to 24 hours while the game is visible and unlocked. It pauses outside the game and stops for uncertain changes. Without approved training, visual help keeps its short action limit. STOP ends help. Visual checks are not proof of a successful harvest.");fields.addView(text);
         Spinner farm=new Spinner(this);farm.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Seaside","Island","Cloud"}));fields.addView(farm);
         CheckBox plant=new CheckBox(this),feed=new CheckBox(this),restock=new CheckBox(this);
-        plant.setText("Plant saved crops");feed.setText("Feed animals");restock.setText("Restock machines");CheckBox all=new CheckBox(this);all.setText("All trained farm jobs (already-stocked only)");fields.addView(all);fields.addView(plant);fields.addView(feed);fields.addView(restock);all.setOnCheckedChangeListener((button,checked)->{plant.setChecked(checked);feed.setChecked(checked);restock.setChecked(checked);});
-        CheckBox quick=new CheckBox(this);quick.setText("Remember Auto farm for harvest and collection only");quick.setChecked(FamilyAccess.quickConfigured(this));fields.addView(quick);
+        plant.setText("Plant saved crops with supplies already in stock");feed.setText("Feed trained animals with stocked feed");restock.setText("Restock trained machines with stocked ingredients");CheckBox all=new CheckBox(this);all.setText("Approve all three stocked production jobs");fields.addView(all);fields.addView(plant);fields.addView(feed);fields.addView(restock);all.setOnCheckedChangeListener((button,checked)->{plant.setChecked(checked);feed.setChecked(checked);restock.setChecked(checked);});
+        CheckBox quick=new CheckBox(this);quick.setText("Remember these approved jobs on this farm");quick.setChecked(FamilyAccess.quickConfigured(this));fields.addView(quick);
+        ScrollView scroll=new ScrollView(this);scroll.addView(fields);
         new android.app.AlertDialog.Builder(this).setTitle("Farm setup")
-          .setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
+          .setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Approve and open game",(d,w)->{
             Intent game=getPackageManager().getLaunchIntentForPackage(FarmTapService.GAME);
             if(game==null){note("Family Farm Seaside is not installed.");return;}
             int mask=(plant.isChecked()?1:0)|(feed.isChecked()?2:0)|(restock.isChecked()?4:0);
-            if(!FamilyAccess.configureQuick(this,farm.getSelectedItemPosition(),quick.isChecked())){note("Train Harvest or Collect and two farm landmarks first, or turn off Remember Auto farm.");return;}
+            if(!FamilyAccess.configureQuick(this,farm.getSelectedItemPosition(),quick.isChecked(),mask)){note("Learn the selected farm's safe jobs and two landmarks first, or turn off Remember these approved jobs.");return;}
             if(!FamilyAccess.approveHelp(mask,farm.getSelectedItemPosition())){note("Unlock Settings again.");return;}
             refreshFamily();startActivity(game);
           }).show();
@@ -223,11 +267,14 @@ public class MainActivity extends Activity {
     private static final int MAX_BACKUP=FarmBackup.MAX_BYTES;
     private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
     private boolean tapServiceEnabled(){
-        android.view.accessibility.AccessibilityManager m=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
-        if(m!=null)for(android.accessibilityservice.AccessibilityServiceInfo i:m.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
-            android.content.pm.ServiceInfo si=i.getResolveInfo().serviceInfo;
-            if(si!=null&&getPackageName().equals(si.packageName)&&FarmTapService.class.getName().equals(si.name))return true;
-        }return false;
+        try{
+            android.view.accessibility.AccessibilityManager m=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
+            if(m!=null)for(android.accessibilityservice.AccessibilityServiceInfo i:m.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
+                android.content.pm.ResolveInfo resolved=i.getResolveInfo();android.content.pm.ServiceInfo si=resolved==null?null:resolved.serviceInfo;
+                if(si!=null&&getPackageName().equals(si.packageName)&&FarmTapService.class.getName().equals(si.name))return true;
+            }
+        }catch(RuntimeException unavailable){}
+        return false;
     }
     private void showDiagnostic(){
         android.content.SharedPreferences p=getSharedPreferences("farm-diagnostics",MODE_PRIVATE);
@@ -434,7 +481,8 @@ public class MainActivity extends Activity {
     }
     private boolean clearRestoredConsent(){
         FamilyAccess.lock();
-        return getSharedPreferences("family-access-v1",MODE_PRIVATE).edit().remove("quickFarmSignature").remove("quickFarmProfile").commit();
+        return getSharedPreferences("family-access-v1",MODE_PRIVATE).edit().remove("quickFarmSignature").remove("quickFarmProfile")
+            .remove("quickFarmProductionMask").remove("quickFarmScopeVersion").commit();
     }
     private void writePlanner(java.util.Map<String,String> values,java.util.function.Consumer<Boolean> done){
         final int token=backupGeneration;
@@ -492,28 +540,37 @@ public class MainActivity extends Activity {
         }catch(RuntimeException e){endBackupWork();note("Restore recovery is incomplete. Keep tap controls disabled and reopen the helper.");}
     }
     private void updateDialog(){
-        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.53 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
+        new android.app.AlertDialog.Builder(this).setTitle("Farm Helper 3.54 — updates").setMessage("Install the signed APK supplied with the verified release record. GitHub build artifacts are unsigned staging files and are not installable releases. Open builds to check build status. Export and verify your helper backup before replacing an older installation with a different signature. Do not uninstall Family Farm Seaside.").setNegativeButton("Close",null).setPositiveButton("Build status",(d,w)->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/jaimehome-gif/Seaside-Farm-Helper/actions")));}catch(Exception e){note("No browser available.");}
         }).show();
     }
     private void manageReminders(){
         java.util.ArrayList<ReminderReceiver.Entry> list=ReminderReceiver.entries(this);
         if(list.isEmpty()){note("No saved pending reminders.");return;}
-        String[] rows=new String[list.size()];for(int i=0;i<rows.length;i++){ReminderReceiver.Entry e=list.get(i);rows[i]=e.name+" — "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(e.due));}
-        new android.app.AlertDialog.Builder(this).setTitle("Pending reminders (tap to cancel)").setItems(rows,(d,i)->{
+        long now=System.currentTimeMillis();
+        String[] rows=new String[list.size()];for(int i=0;i<rows.length;i++){ReminderReceiver.Entry e=list.get(i);rows[i]=(ReminderPolicy.isDue(e.due,now)?"Ready · ":"Upcoming · ")+e.name+" — "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(e.due));}
+        new android.app.AlertDialog.Builder(this).setTitle(FamilyAccess.advanced()?"Saved reminders (tap to manage)":"Saved farm reminders").setItems(rows,(d,i)->{
             ReminderReceiver.Entry entry=list.get(i);
-            new android.app.AlertDialog.Builder(this).setTitle("Cancel reminder?").setMessage(entry.name).setNegativeButton("Keep",null).setPositiveButton("Cancel reminder",(x,y)->{ReminderReceiver.cancel(this,entry.id);note("Reminder cancelled");}).show();
+            String detail=entry.name+"\n"+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(entry.due));
+            if(!ReminderReceiver.notificationsAvailable(this))detail+="\nNotifications are off or unavailable. This reminder stays saved until Android accepts its notification, or you cancel it in Settings.";
+            if(!FamilyAccess.advanced()){new android.app.AlertDialog.Builder(this).setTitle(ReminderPolicy.isDue(entry.due,System.currentTimeMillis())?"Reminder ready":"Upcoming reminder").setMessage(detail+"\nUnlock Settings to manage reminders.").setPositiveButton("Done",null).show();return;}
+            new android.app.AlertDialog.Builder(this).setTitle("Cancel reminder?").setMessage(detail).setNegativeButton("Keep",null).setPositiveButton("Cancel reminder",(x,y)->{if(!FamilyAccess.advanced()){note("Unlock Settings to cancel a reminder.");return;}ReminderReceiver.cancel(this,entry.id);refreshReminderStatus();note("Reminder cancelled");}).show();
         }).setNegativeButton("Close",null).show();
     }
     private void reminderDialog(){
+        if(!FamilyAccess.advanced()){note("Unlock Settings to schedule a reminder.");return;}
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},41);return;
         }
-        android.app.NotificationManager manager=(android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-        if(!manager.areNotificationsEnabled()){Toast.makeText(this,"Enable notifications in Android app settings",Toast.LENGTH_LONG).show();return;}
+        if(!ReminderReceiver.notificationsAvailable(this)){
+            new android.app.AlertDialog.Builder(this).setTitle("Enable reminder notifications").setMessage("Farm reminder notifications are off or unavailable. Existing reminders remain saved and show as ready here when due. Enable this app's Farm reminders channel in Android settings to receive alerts.").setNegativeButton("Close",null).setPositiveButton("Open notification settings",(d,w)->{
+                try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}catch(RuntimeException unavailable){note("Open Android Settings, then Apps, Seaside Farm Helper, Notifications.");}
+            }).show();return;
+        }
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(24,8,24,8);
         EditText name=new EditText(this),mins=new EditText(this);name.setHint("Farm task name");name.setSingleLine();name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});mins.setHint("Minutes until ready");mins.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);mins.setText("30");fields.addView(name);fields.addView(mins);
         new android.app.AlertDialog.Builder(this).setTitle("Notify me when ready").setView(fields).setNegativeButton("Cancel",null).setPositiveButton("Schedule",(d,w)->{
+            if(!FamilyAccess.advanced()){note("Unlock Settings to schedule a reminder.");return;}
             try{String label=name.getText().toString().trim();int minutes=Integer.parseInt(mins.getText().toString());if(label.isEmpty()||minutes<1||minutes>10080)throw new IllegalArgumentException();
                 ReminderReceiver.create(this,label,minutes);
                 note("Reminder scheduled. Android may delay delivery; reminders are restored after reboot when allowed.");
@@ -582,16 +639,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();refreshFamily();
         if(backupPageReady&&!backupBusy)recoverInterruptedRestore();
-        if(permissionStatus==null)return;
-        android.view.accessibility.AccessibilityManager manager=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
-        boolean enabled=false;
-        if(manager!=null)for(android.accessibilityservice.AccessibilityServiceInfo info:manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)){
-            android.content.pm.ServiceInfo service=info.getResolveInfo().serviceInfo;
-            if(service!=null&&getPackageName().equals(service.packageName)&&FarmTapService.class.getName().equals(service.name)){enabled=true;break;}
-        }
-        permissionStatus.setText(enabled?"Tap controls: enabled":"Tap controls: not enabled — planner still works");
-        permissionStatus.setTextColor(enabled?Color.rgb(22,105,55):Color.rgb(135,70,20));
-        settingsButton.setText(enabled?"Manage tap permission":"Enable tap controls");
+        ReminderReceiver.deliverDue(this);refreshReminderStatus();reminderTicks=0;
+        familyClock.removeCallbacks(familyTick);familyClock.postDelayed(familyTick,1000);
     }
+    @Override protected void onPause(){familyClock.removeCallbacks(familyTick);super.onPause();}
     @Override protected void onDestroy(){ familyClock.removeCallbacksAndMessages(null);endBackupWork(false);if(web!=null){web.destroy();web=null;} super.onDestroy(); }
 }

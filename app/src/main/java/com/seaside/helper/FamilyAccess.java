@@ -36,9 +36,9 @@ final class FamilyAccess {
     static boolean missionNavigation(){return helpReady()&&approvedNavigation;}
     static boolean approveMission(MissionGoal goal,int profile,boolean navigation){if(goal==null||!approveHelp(0,profile))return false;approvedMission=goal;approvedNavigation=navigation;return true;}
     static boolean approveHelp(int production,int profile){if(!advanced()||profile<0||profile>2)return false;advancedUntil=0;approvedProduction=production&7;approvedProfile=profile;approvedMission=null;approvedNavigation=false;approvedCoin=false;helpUntil=SystemClock.elapsedRealtime()+120000;return true;}
-    // Reusable permission is limited to Harvest and Collect on the unchanged saved layout.
-    // It never authorises production, navigation, selling, claiming, or purchases.
-    private static String quickSignature(Context c,int profile){
+    // Version 1 remembered permission was Harvest/Collect only. Preserve that exact
+    // scope; production requires a new explicit approval and a version 2 signature.
+    private static String legacyQuickSignature(Context c,int profile){
         if(profile<0||profile>2)return "";
         String prefix=profile==0?"":profile==1?"Island_":"Cloud_";
         SharedPreferences p=c.getSharedPreferences("farm-routines-v1",Context.MODE_PRIVATE);
@@ -63,20 +63,63 @@ final class FamilyAccess {
             return Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8)),Base64.NO_WRAP);
         }catch(Exception e){return "";}
     }
-    static boolean quickConfigured(Context c){return prefs(c).contains("quickFarmSignature");}
-    static boolean configureQuick(Context c,int profile,boolean enable){
+    static String scopeSignature(Context c,int profile,int mask){
+        if(profile<0||profile>2||!FarmScopePolicy.validMask(mask))return "";
+        String prefix=profile==0?"":profile==1?"Island_":"Cloud_";
+        SharedPreferences p=c.getSharedPreferences("farm-routines-v1",Context.MODE_PRIVATE);
+        try{
+            String points=p.getString(prefix+"points","[]"),visuals=p.getString(prefix+"visuals","{}"),anchors=p.getString(prefix+"autoAnchors","[]");
+            int rotation=p.getInt(prefix+"rotation",-1),width=p.getInt(prefix+"width",-1),height=p.getInt(prefix+"height",-1);
+            org.json.JSONArray rows=new org.json.JSONArray(points),landmarks=new org.json.JSONArray(anchors);
+            if(landmarks.length()!=2||rows.length()<3)return "";
+            for(int i=0;i<2;i++){
+                org.json.JSONArray landmark=landmarks.getJSONArray(i);
+                if(landmark.length()!=66||!validPoint(landmark,width,height))return "";
+            }
+            org.json.JSONObject samples=new org.json.JSONObject(visuals);
+            boolean learned=false;
+            for(int action:new int[]{0,2,1,3,11}){
+                if(!FarmScopePolicy.permits(mask,action)||action>=rows.length())continue;
+                org.json.JSONArray spots=rows.getJSONArray(action);
+                for(int i=0;i<spots.length();i++){
+                    org.json.JSONArray q=spots.getJSONArray(i);
+                    if(q.length()!=2||!validPoint(q,width,height))return "";
+                    String key=action+":"+Math.round((float)q.getDouble(0))+":"+Math.round((float)q.getDouble(1));
+                    org.json.JSONArray sample=samples.optJSONArray(key);
+                    if(sample!=null&&sample.length()==64)learned=true;
+                }
+            }
+            return learned?FarmScopePolicy.signature(profile,mask,rotation,width,height,points,visuals,anchors):"";
+        }catch(Exception e){return "";}
+    }
+    private static boolean validPoint(org.json.JSONArray point,int width,int height)throws org.json.JSONException{
+        double x=point.getDouble(0),y=point.getDouble(1);
+        return Double.isFinite(x)&&Double.isFinite(y)&&x>=0&&y>=0&&x<width&&y<height;
+    }
+    static boolean quickConfigured(Context c){return !quickScopeSignature(c).isEmpty();}
+    static String quickScopeSignature(Context c){
+        try{
+            SharedPreferences p=prefs(c);
+            int profile=p.getInt("quickFarmProfile",-1),mask=p.getInt("quickFarmProductionMask",0),version=p.getInt("quickFarmScopeVersion",1);
+            String current=scopeSignature(c,profile,mask);
+            return FarmScopePolicy.accepts(version,mask,p.getString("quickFarmSignature",""),
+                    version==1?legacyQuickSignature(c,profile):"",current)?current:"";
+        }catch(Exception e){return "";}
+    }
+    static boolean configureQuick(Context c,int profile,boolean enable){return configureQuick(c,profile,enable,0);}
+    static boolean configureQuick(Context c,int profile,boolean enable,int productionMask){
         if(!advanced())return false;
-        if(!enable)return prefs(c).edit().remove("quickFarmSignature").remove("quickFarmProfile").commit();
-        String signature=quickSignature(c,profile);
+        if(!enable)return prefs(c).edit().remove("quickFarmSignature").remove("quickFarmProfile")
+                .remove("quickFarmProductionMask").remove("quickFarmScopeVersion").commit();
+        String signature=scopeSignature(c,profile,productionMask);
         if(signature.isEmpty())return false;
-        return prefs(c).edit().putString("quickFarmSignature",signature).putInt("quickFarmProfile",profile).commit();
+        return prefs(c).edit().putString("quickFarmSignature",signature).putInt("quickFarmProfile",profile)
+                .putInt("quickFarmProductionMask",productionMask).putInt("quickFarmScopeVersion",FarmScopePolicy.VERSION).commit();
     }
     static boolean openQuickHelp(Context c){
-        if(advanced()||helpReady())return false;
-        int profile=prefs(c).getInt("quickFarmProfile",-1);
-        String expected=prefs(c).getString("quickFarmSignature","");
-        if(expected.isEmpty()||!expected.equals(quickSignature(c,profile)))return false;
-        approvedProduction=0;approvedProfile=profile;approvedMission=null;approvedNavigation=false;approvedCoin=false;
+        if(advanced()||helpReady()||quickScopeSignature(c).isEmpty())return false;
+        SharedPreferences p=prefs(c);
+        approvedProduction=p.getInt("quickFarmProductionMask",0);approvedProfile=p.getInt("quickFarmProfile",-1);approvedMission=null;approvedNavigation=false;approvedCoin=false;
         helpUntil=SystemClock.elapsedRealtime()+120000;
         return true;
     }

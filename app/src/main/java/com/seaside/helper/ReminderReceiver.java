@@ -43,22 +43,52 @@ public class ReminderReceiver extends BroadcastReceiver {
         store(c).edit().remove(String.valueOf(id)).apply();
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);if(nm!=null)nm.cancel(id);
     }
+    static boolean notificationsAvailable(Context c){
+        try{
+            NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if(nm==null)return false;
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Farm reminders",NotificationManager.IMPORTANCE_DEFAULT));
+            NotificationChannel channel=nm.getNotificationChannel(CHANNEL);
+            boolean permission=android.os.Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            return ReminderPolicy.canNotify(permission,nm.areNotificationsEnabled(),channel!=null&&channel.getImportance()!=NotificationManager.IMPORTANCE_NONE);
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private static boolean submit(Context c,int id,String name,long due){
+        if(!notificationsAvailable(c))return false;
+        try{
+            NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if(nm==null)return false;
+            PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification notice=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Farm task ready")
+                .setContentText(name==null?"Farm task":name).setWhen(due).setContentIntent(open).setAutoCancel(true).build();
+            nm.notify(id,notice);return true;
+        }catch(RuntimeException unavailable){return false;}
+    }
+    private static void deliver(Context c,Entry entry,long now){
+        boolean due=ReminderPolicy.isDue(entry.due,now);
+        if(!due)return;
+        boolean submitted=submit(c,entry.id,entry.name,entry.due);
+        // Recheck settings after submission: a blocked reminder must remain visible on reopening.
+        if(ReminderPolicy.removeAfterAttempt(due,notificationsAvailable(c),submitted))store(c).edit().remove(String.valueOf(entry.id)).commit();
+    }
+    static void deliverDue(Context c){
+        long now=System.currentTimeMillis();
+        for(Entry entry:entries(c))if(ReminderPolicy.isDue(entry.due,now))deliver(c,entry,now);
+    }
     @Override public void onReceive(Context c,Intent intent){
+        if(intent==null)return;
         String action=intent.getAction();
         if(Intent.ACTION_BOOT_COMPLETED.equals(action)||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)){
-            for(Entry e:entries(c))try{arm(c,e);}catch(RuntimeException ignored){}return;
+            long now=System.currentTimeMillis();
+            for(Entry e:entries(c))if(ReminderPolicy.isDue(e.due,now))deliver(c,e,now);else try{arm(c,e);}catch(RuntimeException ignored){}return;
         }
-        int id=intent.getIntExtra("id",0);String name=null;
+        int id=intent.getIntExtra("id",0);
         if(ACTION.equals(action)){
-            for(Entry e:entries(c))if(e.id==id){if(e.due>System.currentTimeMillis()+1000){try{arm(c,e);}catch(RuntimeException ignored){}return;}name=e.name;break;}
-            if(name==null)return;
-            store(c).edit().remove(String.valueOf(id)).apply();
-        }else if(action==null)name=intent.getStringExtra("name");else return;
-        NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if(nm==null||!nm.areNotificationsEnabled())return;
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Farm reminders",NotificationManager.IMPORTANCE_DEFAULT));
-        PendingIntent open=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification notice=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Farm task ready").setContentText(name==null?"Farm task":name).setContentIntent(open).setAutoCancel(true).build();
-        try{nm.notify(id,notice);}catch(SecurityException ignored){}
+            long now=System.currentTimeMillis();
+            for(Entry e:entries(c))if(e.id==id){
+                if(!ReminderPolicy.isDue(e.due,now)){try{arm(c,e);}catch(RuntimeException ignored){}return;}
+                deliver(c,e,now);return;
+            }
+        }else if(action==null)submit(c,id,intent.getStringExtra("name"),System.currentTimeMillis());
     }
 }
