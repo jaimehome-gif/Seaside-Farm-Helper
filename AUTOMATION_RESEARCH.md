@@ -1,0 +1,12 @@
+# Automation research — 2 December 2026
+
+## Findings
+- Airtest (https://github.com/AirtestProject/Airtest) and its [compatibility documentation](https://airtest.doc.io.netease.com/en/tutorial/9_Improved_compatibility/) use image matching with several algorithms and resolution-aware templates. Appropriate for graphical apps under test. Poco requires an accessible hierarchy or integration with a game engine; not a drop-in solution for an unmodified third-party game.
+- [Gamebot starter](https://github.com/Lilybon/gamebot-starter) separates Android screenshots, visual recognition and input. A desktop/ADB workflow is useful for controlled testing but does not satisfy the user's standalone Android APK requirement.
+- [BlueStacks Family Farm Seaside guide](https://www.bluestacks.com/blog/game-guides/family-farm-seaside/ffss-features-guide-en.html) warns that macros depend on fixed camera position. Do not adopt fixed-coordinate macros as the default.
+- [Official automation and OP](https://centurygames.helpshift.com/hc/en/3-family-farm-seaside/faq/1224-automation-and-op/) describes built-in animal feeding and machine input/output automation using existing OP and ingredients. Access via yellow arrow, yellow gears, individual switches. OP consumption depends on ingredients and outputs. No automatic purchase or activation in this helper.
+- [Official batch production](https://centurygames.helpshift.com/hc/en/3-family-farm-seaside/faq/1238-batch-production/) unlocks at level 10, can produce while offline and uses OP. This is an official alternative for production. Do not assume all users have it unlocked.
+- No verified current complete Family Farm Seaside Android bot was established. Third-party automation may violate the game's terms; do not install unknown mods or copy bypasses. The research tools were not run against the actual game.
+
+## Next technical approach
+Use separable capture, recognition, selection, execution and verification; independently validate each on real screenshots. Show target boxes with no actions, capture false positives, use real before/after examples to measure precision, then validate a full cycle on an authorized test device. Evaluate richer shape/feature descriptors or OpenCV offline using independently labelled fixtures before integrating an Android dependency. Retain current safety and user permission gates. Make official automation instructions accessible but distinguish those from helper automation. Do not claim a bot works without device evidence.
